@@ -19,35 +19,37 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: HA-Contract
+        working-directory: MC-Contract
     steps:
-      - name: Checkout HA-Contract
+      - name: Checkout MC-Contract
         uses: actions/checkout@v7
         with:
-          path: HA-Contract
+          path: MC-Contract
 
       # --- implementation repositories (server side) ---
-      - { name: Checkout Armorial, uses: actions/checkout@v7, with: { repository: CoreMatch/Armorial, path: Armorial } }
+      - { name: Checkout Armorial-Core, uses: actions/checkout@v7, with: { repository: CoreMatch/Armorial-Core, path: Armorial-Core } }
       - { name: Checkout HASkinLib, uses: actions/checkout@v7, with: { repository: CoreMatch/HASkinLib, path: HASkinLib } }
       - { name: Checkout HRPAuth-Yggdrasil-API, uses: actions/checkout@v7, with: { repository: CoreMatch/HRPAuth-Yggdrasil-API, path: HRPAuth-Yggdrasil-API } }
       - { name: Checkout MatchCoreArena-Server, uses: actions/checkout@v7, with: { repository: CoreMatch/MatchCoreArena-Server, path: MatchCoreArena-Server } }
       - { name: Checkout WinnerProxy, uses: actions/checkout@v7, with: { repository: CoreMatch/WinnerProxy, path: WinnerProxy } }
       - { name: Checkout Cascade, uses: actions/checkout@v7, with: { repository: CoreMatch/Cascade, path: Cascade } }
-      - { name: Checkout HA-Cupbearer, uses: actions/checkout@v7, with: { repository: CoreMatch/HA-Cupbearer, path: HA-Cupbearer } }
+      # Cupbearer also supplies the grail.yaml implementation surface
+      # (internal/distribution), so no separate Grail-server checkout is needed.
+      - { name: Checkout Cupbearer, uses: actions/checkout@v7, with: { repository: CoreMatch/Cupbearer, path: Cupbearer } }
       - { name: Checkout HASkinProxy, uses: actions/checkout@v7, with: { repository: CoreMatch/HASkinProxy, path: HASkinProxy } }
       - { name: Checkout HA-WebUI-SDKHandler, uses: actions/checkout@v7, with: { repository: CoreMatch/HA-WebUI-SDKHandler, path: HA-WebUI-SDKHandler } }
       - { name: Checkout Avalon, uses: actions/checkout@v7, with: { repository: CoreMatch/Avalon, path: Avalon } }
-      - { name: Checkout Grail, uses: actions/checkout@v7, with: { repository: CoreMatch/Grail, path: Grail } }
+      - { name: Checkout Grail (publisher CLI), uses: actions/checkout@v7, with: { repository: CoreMatch/Grail, path: Grail } }
       # --- consumer repositories (caller side) ---
       - { name: Checkout MatchCoreArena-Client, uses: actions/checkout@v7, with: { repository: CoreMatch/MatchCoreArena-Client, path: MatchCoreArena-Client } }
       - { name: Checkout MatchCoreArena-VelocityGate, uses: actions/checkout@v7, with: { repository: CoreMatch/MatchCoreArena-VelocityGate, path: MatchCoreArena-VelocityGate } }
       - { name: Checkout BedwarsRel-MCA, uses: actions/checkout@v7, with: { repository: CoreMatch/BedwarsRel-MCA, path: BedwarsRel-MCA } }
-      - { name: Checkout HRPAuth-Spigot, uses: actions/checkout@v7, with: { repository: CoreMatch/HRPAuth-Spigot, path: HRPAuth-Spigot } }
+      - { name: Checkout HRPAuth-Velocity, uses: actions/checkout@v7, with: { repository: CoreMatch/HRPAuth-Velocity, path: HRPAuth-Velocity } }
       - { name: Checkout SamuelClient, uses: actions/checkout@v7, with: { repository: CoreMatch/SamuelClient, path: SamuelClient } }
-      - { name: Checkout HRPAuth-Web, uses: actions/checkout@v7, with: { repository: CoreMatch/HRPAuth-WebUI, path: HRPAuth-Web } }
+      - { name: Checkout Armorial-WebUI, uses: actions/checkout@v7, with: { repository: CoreMatch/Armorial-WebUI, path: Armorial-WebUI } }
       - { name: Checkout MCA-Cascade, uses: actions/checkout@v7, with: { repository: CoreMatch/MCA-Cascade, path: MCA-Cascade } }
       - { name: Checkout MatchCoreArena-MaintenanceView, uses: actions/checkout@v7, with: { repository: CoreMatch/MatchCoreArena-MaintenanceView, path: MatchCoreArena-MaintenanceView } }
-      - { name: Checkout HA-Services-MaintenanceView, uses: actions/checkout@v7, with: { repository: CoreMatch/HA-Services-MaintenanceView, path: HA-Services-MaintenanceView } }
+      - { name: Checkout Cupbearer-WebUI, uses: actions/checkout@v7, with: { repository: CoreMatch/Cupbearer-WebUI, path: Cupbearer-WebUI } }
       - { name: Checkout RW-Mod-Injector, uses: actions/checkout@v7, with: { repository: CoreMatch/RW-Mod-Injector, path: RW-Mod-Injector } }
 
       - name: Set up Go

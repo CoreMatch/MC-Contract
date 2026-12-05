@@ -16,7 +16,7 @@ jobs:
   plugin-event-drift:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout HA-Contract
+      - name: Checkout MC-Contract
         uses: actions/checkout@v7
 
       - name: Checkout Avalon

@@ -50,17 +50,16 @@ resolve_repo() {
       return
     fi
   done
-  fail "$name repository not found (set $env_name or place it next to HA-Contract)"
+  fail "$name repository not found (set $env_name or place it next to MC-Contract)"
 }
 
-HRPAUTH_DIR="$(resolve_repo "${HRPAUTH_REPO_DIR:-}" HRPAuth HRPAUTH_REPO_DIR)"
+HRPAUTH_DIR="$(resolve_repo "${HRPAUTH_REPO_DIR:-}" Armorial-Core HRPAUTH_REPO_DIR "$ROOT/../hrpauth/Armorial" "$ROOT/../hrpauth/HRPAuth")"
 HASKINLIB_DIR="$(resolve_repo "${HASKINLIB_REPO_DIR:-}" HASkinLib HASKINLIB_REPO_DIR)"
 YGGDRASIL_DIR="$(resolve_repo "${YGGDRASIL_REPO_DIR:-}" HRPAuth-Yggdrasil-API YGGDRASIL_REPO_DIR)"
 MATCHCOREARENA_DIR="$(resolve_repo "${MATCHCOREARENA_REPO_DIR:-}" MatchCoreArena-Server MATCHCOREARENA_REPO_DIR)"
 AVALON_DIR="$(resolve_repo "${AVALON_REPO_DIR:-}" Avalon AVALON_REPO_DIR)"
 HASKINPROXY_DIR="$(resolve_repo "${HASKINPROXY_REPO_DIR:-}" HASkinProxy HASKINPROXY_REPO_DIR)"
-CUPBEARER_DIR="$(resolve_repo "${CUPBEARER_REPO_DIR:-}" HA-Cupbearer CUPBEARER_REPO_DIR)"
-GRAIL_DIR="$(resolve_repo "${GRAIL_REPO_DIR:-}" Grail GRAIL_REPO_DIR)"
+CUPBEARER_DIR="$(resolve_repo "${CUPBEARER_REPO_DIR:-}" Cupbearer CUPBEARER_REPO_DIR "$ROOT/../maintanance/HA-Cupbearer")"
 SDKHANDLER_DIR="$(resolve_repo "${SDKHANDLER_REPO_DIR:-}" HA-WebUI-SDKHandler SDKHANDLER_REPO_DIR)"
 
 # Cascade for the plugin payload pairs: needs a checkout that carries the
@@ -106,7 +105,6 @@ if [[ "${1:-}" == "--self-test" ]]; then
     CASCADE_REPO_DIR="$CASCADE_DIR"
     HASKINPROXY_REPO_DIR="$HASKINPROXY_DIR"
     CUPBEARER_REPO_DIR="$CUPBEARER_DIR"
-    GRAIL_REPO_DIR="$GRAIL_DIR"
     SDKHANDLER_REPO_DIR="$SDKHANDLER_DIR"
   )
 
@@ -450,12 +448,14 @@ check_fields "Cupbearer/BootstrapSMTP"         "$CUPBEARER_YAML" "BootstrapInput
 check_fields "Cupbearer/BootstrapClientIDs"    "$CUPBEARER_YAML" "BootstrapInputs/client_ids"          "$CUPBEARER_TYPES_GO" ClientIDs   names-only
 check_fields "Cupbearer/BootstrapPaths"        "$CUPBEARER_YAML" "BootstrapInputs/paths"               "$CUPBEARER_TYPES_GO" Paths       names-only
 
-# Grail artifact-distribution wire structures (internal/model/model.go).
+# Grail artifact-distribution wire structures. The node was merged into
+# Cupbearer, so the authoritative structs live in its embedded distribution
+# module (internal/distribution/model/model.go), not in a Grail checkout.
 # Every signed payload and response shape is a named struct serialized with
 # encoding/json; nested inline objects (derived_from, grace, serving_node)
 # are wired through subpath extraction.
 GRAIL_YAML="$ROOT/docs/api/openapi/grail.yaml"
-GRAIL_MODEL_GO="$GRAIL_DIR/internal/model/model.go"
+GRAIL_MODEL_GO="$CUPBEARER_DIR/internal/distribution/model/model.go"
 check_fields "Grail/Signature"            "$GRAIL_YAML" Signature                  "$GRAIL_MODEL_GO" Signature       omitempty
 check_fields "Grail/Envelope"             "$GRAIL_YAML" Envelope                   "$GRAIL_MODEL_GO" Envelope        omitempty
 check_fields "Grail/KeyEntry"             "$GRAIL_YAML" KeyEntry                   "$GRAIL_MODEL_GO" KeyEntry        omitempty

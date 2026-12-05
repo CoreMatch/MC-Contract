@@ -21,7 +21,12 @@ old_readme = re.compile(
     r"HA desktop|HA 桌面|HA operators|HA priority|HA 优先|HA account|HA UUID|"
     r"HA Services|HA-Contract|HRPAuth core|HRPAuth 核心"
 )
-old_core_url = re.compile(r"CoreMatch/HRPAuth(?=\.git(?:[\s?#)]|$)|[/?#])")
+# Repository URLs that are stale after the 2026-12 renames (each old name 301-redirects).
+old_core_url = re.compile(
+    r"CoreMatch/(?:HRPAuth(?![-\w])|Armorial(?![-\w])|HRPAuth-WebUI|HRPAuth-Spigot"
+    r"|HA-Services-Deployer|HA-Cupbearer|HA-Services-MaintenanceView)"
+    r"(?=\.git(?:[\s?#)]|$)|[/?#]|(?![\w.-]))"
+)
 old_wiki_url = re.compile(r"wiki\.mcnb\.dev/(?:HRPAuth|deploy/hrpauth)(?=[/?#\s)]|$)")
 url = re.compile(r"(?:https?|ftp)://[^\s<>\"']+")
 old_config_brand = re.compile(r"^\s*(?:name|from_name):\s*[\"']?HRPAuth[\"']?\s*(?:#.*)?$", re.M)

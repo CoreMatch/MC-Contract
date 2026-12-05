@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # check-knowledge-anchors.sh — mechanical drift check for knowledge/ ADR entries.
 #
-# Canonical location: HA-Contract/scripts/check-knowledge-anchors.sh
+# Canonical location: MC-Contract/scripts/check-knowledge-anchors.sh
 # Run from the root of any repository that has a knowledge/ directory:
 #
-#   bash /home/lnb/Desktop/HA/HA-Contract/scripts/check-knowledge-anchors.sh
+#   bash /home/lnb/Desktop/HA/MC-Contract/scripts/check-knowledge-anchors.sh
 #
 # With --stamp, the checker does not report: it rewrites knowledge/*.md and
 # adds/refreshes the fp= fingerprint on every non-time-point line anchor
@@ -160,6 +160,18 @@ def fp_of(path, a, b):
     body = "\n".join(l.rstrip() for l in lines[a-1:b]) + "\n"
     return hashlib.sha256(body.encode()).hexdigest()[:8]
 
+def plausible(path):
+    # Mirrors the bash path_plausible() guard: absolute or slash-containing
+    # tokens pass; a slash-less token only passes if it is an existing file.
+    # Purely numeric tokens (times like 12:00, ratios like 1:1) are never
+    # paths. Without this, --stamp rewrites prose that the checker itself
+    # skips.
+    if path.startswith("/") or "/" in path:
+        return True
+    if path.isdigit():
+        return False
+    return os.path.isfile(os.path.join(root, path))
+
 def stamp_line(line):
     n = 0
     def repl(m):
@@ -167,6 +179,8 @@ def stamp_line(line):
         if m.group(4):  # time-point anchor: pinned, never stamped
             return m.group(0)
         path, a, b = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+        if not plausible(path):
+            return m.group(0)
         h = fp_of(os.path.join(root, path), a, b)
         if not h:
             return m.group(0)

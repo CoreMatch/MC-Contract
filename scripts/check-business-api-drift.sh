@@ -27,9 +27,13 @@
 #     (Go 1.22 ServeMux patterns in internal/net/gateway/control.go; the
 #      contract paths are relative to the /v1 server URL, so the /v1 prefix
 #      is stripped before comparison)
-#   - Grail                   vs docs/api/openapi/grail.yaml
-#     (gin routes in internal/server/router.go, including the root-level
-#      canonical artifact URL /{project}/{channel}/{version}/{platform})
+#   - Grail node surface      vs docs/api/openapi/grail.yaml
+#     (gin routes in Cupbearer's embedded distribution module,
+#      internal/distribution/server/router.go, including the root-level
+#      canonical artifact URL /{project}/{channel}/{version}/{platform}.
+#      The standalone Grail node was merged into Cupbearer; the
+#      Grail-legacy checkout is an archival snapshot and CoreMatch/Grail is
+#      the publisher CLI, which serves no routes.)
 #
 # Both directions are checked: METHOD+path present in code but missing from
 # the contract, and contract METHOD+path with no registered route.
@@ -41,7 +45,9 @@
 #   ARMORIAL_REPO_DIR (legacy: HRPAUTH_REPO_DIR), HASKINLIB_REPO_DIR,
 #   YGGDRASIL_REPO_DIR, MATCHCOREARENA_REPO_DIR, WINNERPROXY_REPO_DIR,
 #   CASCADE_REPO_DIR, CUPBEARER_REPO_DIR, HASKINPROXY_REPO_DIR,
-#   SDKHANDLER_REPO_DIR, AVALON_REPO_DIR, GRAIL_REPO_DIR
+#   SDKHANDLER_REPO_DIR, AVALON_REPO_DIR
+#   (grail.yaml has no repository of its own: its implementation is read
+#    from the Cupbearer checkout's internal/distribution module.)
 #
 # Missing repositories or contract files are hard errors (no silent pass).
 
@@ -68,7 +74,7 @@ resolve_repo() {
       return
     fi
   done
-  fail "$name repository not found (set $env_name or place it next to HA-Contract)"
+  fail "$name repository not found (set $env_name or place it next to MC-Contract)"
 }
 
 resolve_armorial_repo() {
@@ -85,7 +91,7 @@ resolve_armorial_repo() {
     return
   fi
 
-  for repo_name in Armorial HRPAuth; do
+  for repo_name in Armorial-Core Armorial HRPAuth; do
     for candidate in "$ROOT/../$repo_name" "$HOME/Desktop/HA/$repo_name" "$ROOT/../hrpauth/$repo_name" "$ROOT/../matchcore/$repo_name" "$ROOT/../rw/$repo_name" "$ROOT/../maintanance/$repo_name"; do
       if [[ -d "$candidate" ]]; then
         readlink -f "$candidate"
@@ -102,11 +108,11 @@ YGGDRASIL_DIR="$(resolve_repo "${YGGDRASIL_REPO_DIR:-}" HRPAuth-Yggdrasil-API YG
 MATCHCOREARENA_DIR="$(resolve_repo "${MATCHCOREARENA_REPO_DIR:-}" MatchCoreArena-Server MATCHCOREARENA_REPO_DIR)"
 WINNERPROXY_DIR="$(resolve_repo "${WINNERPROXY_REPO_DIR:-}" WinnerProxy WINNERPROXY_REPO_DIR)"
 CASCADE_DIR="$(resolve_repo "${CASCADE_REPO_DIR:-}" Cascade CASCADE_REPO_DIR "$HOME/Cascade")"
-CUPBEARER_DIR="$(resolve_repo "${CUPBEARER_REPO_DIR:-}" HA-Cupbearer CUPBEARER_REPO_DIR)"
+CUPBEARER_DIR="$(resolve_repo "${CUPBEARER_REPO_DIR:-}" Cupbearer CUPBEARER_REPO_DIR "$ROOT/../maintanance/HA-Cupbearer")"
 HASKINPROXY_DIR="$(resolve_repo "${HASKINPROXY_REPO_DIR:-}" HASkinProxy HASKINPROXY_REPO_DIR)"
 SDKHANDLER_DIR="$(resolve_repo "${SDKHANDLER_REPO_DIR:-}" HA-WebUI-SDKHandler SDKHANDLER_REPO_DIR)"
 AVALON_DIR="$(resolve_repo "${AVALON_REPO_DIR:-}" Avalon AVALON_REPO_DIR)"
-GRAIL_DIR="$(resolve_repo "${GRAIL_REPO_DIR:-}" Grail GRAIL_REPO_DIR)"
+GRAIL_SRC_DIR="$CUPBEARER_DIR/internal/distribution"
 
 HRPAUTH_YAML="$ROOT/docs/api/openapi/hrpauth-business.yaml"
 HASKINLIB_YAML="$ROOT/docs/api/openapi/haskinlib-business.yaml"
@@ -154,7 +160,6 @@ if [[ "${1:-}" == "--self-test" ]]; then
     HASKINPROXY_REPO_DIR="$HASKINPROXY_DIR"
     SDKHANDLER_REPO_DIR="$SDKHANDLER_DIR"
     AVALON_REPO_DIR="$AVALON_DIR"
-    GRAIL_REPO_DIR="$GRAIL_DIR"
   )
 
   echo "self-test[1/3]: clean fixture must pass"
@@ -437,14 +442,15 @@ extract_openapi_routes "$CASCADE_BACKEND_YAML" > "$tmpdir/avalon-backend-openapi
 check_set "Avalon-cascade-backend" "$tmpdir/avalon-backend-routes.txt" "$tmpdir/avalon-backend-openapi.txt" impl-vs-contract
 check_set "Avalon-cascade-backend" "$tmpdir/avalon-backend-routes.txt" "$tmpdir/avalon-backend-openapi.txt" contract-vs-impl
 
-# --- Grail ---
-# Route source is internal/server/router.go (gin). The canonical artifact
-# URL is a root-level wildcard (/{project}/{channel}/{version}/{platform});
-# metadata, publish, maintenance and sync surfaces live under /v1. HEAD
-# registrations (canonical URL, blobs) are invisible to the extractor by
-# design (it captures GET/POST/PUT/DELETE only).
-[[ -f "$GRAIL_DIR/internal/server/router.go" ]] || fail "Grail route file missing: $GRAIL_DIR/internal/server/router.go"
-extract_gin_routes "$GRAIL_DIR/internal/server/router.go" > "$tmpdir/grail-routes.txt"
+# --- Grail node surface (embedded in Cupbearer) ---
+# Route source is the distribution module's server/router.go (gin). The
+# canonical artifact URL is a root-level wildcard
+# (/{project}/{channel}/{version}/{platform}); metadata, publish,
+# maintenance and sync surfaces live under /v1. HEAD registrations (canonical
+# URL, blobs) are invisible to the extractor by design (it captures
+# GET/POST/PUT/DELETE only).
+[[ -f "$GRAIL_SRC_DIR/server/router.go" ]] || fail "Grail route file missing: $GRAIL_SRC_DIR/server/router.go"
+extract_gin_routes "$GRAIL_SRC_DIR/server/router.go" > "$tmpdir/grail-routes.txt"
 [[ -s "$tmpdir/grail-routes.txt" ]] || fail "Grail extraction yielded 0 routes — refusing to compare against nothing"
 extract_openapi_routes "$GRAIL_YAML" > "$tmpdir/grail-openapi.txt"
 

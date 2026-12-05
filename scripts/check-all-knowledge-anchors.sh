@@ -2,7 +2,7 @@
 # check-all-knowledge-anchors.sh — run the knowledge anchor checker across all
 # workspace repositories in one pass.
 #
-# Canonical location: HA-Contract/scripts/check-all-knowledge-anchors.sh
+# Canonical location: MC-Contract/scripts/check-all-knowledge-anchors.sh
 #
 # Usage:
 #   bash check-all-knowledge-anchors.sh [root ...]

@@ -2,22 +2,22 @@
 #
 # Consumer URL drift check: verifies that every backend URL called by the
 # ecosystem's consumers (frontends, launcher, proxy plugins, game-side
-# reporters) exists in the HA-Contract OpenAPI surface — the caller side of
+# reporters) exists in the MC-Contract OpenAPI surface — the caller side of
 # the contract, complementing check-business-api-drift.sh (the server side).
 #
 # Consumers checked (all read-only):
 #   - MatchCoreArena-Client      (Go services -> matchcorearena-business.yaml)
 #   - MatchCoreArena-VelocityGate (Java -> matchcorearena-business.yaml)
 #   - BedwarsRel-MCA             (Java + config.yml -> matchcorearena-business.yaml)
-#   - HRPAuth-Spigot             (Java -> hrpauth/yggdrasil business yamls)
+#   - HRPAuth-Velocity             (Java -> hrpauth/yggdrasil business yamls)
 #   - SamuelClient               (Go -> Yggdrasil protocol surface)
 #   - HASkinProxy upstream client (Go -> hrpauth/yggdrasil business yamls)
-#   - HRPAuth-Web                (TS -> hrpauth/yggdrasil/haskinlib yamls)
+#   - Armorial-WebUI                (TS -> hrpauth/yggdrasil/haskinlib yamls)
 #   - HRPAuth-Yggdrasil-API core client (Go -> hrpauth-business.yaml /internal/*)
 #   - Cascade backend client     (Go -> cascade-backend-v1.yaml control plane)
 #   - MCA-Cascade                (Go library -> matchcorearena-business.yaml)
 #   - MatchCoreArena-MaintenanceView (Go ops console -> matchcorearena-business.yaml)
-#   - HA-Services-MaintenanceView (Go ops panel -> ha-cupbearer.yaml)
+#   - Cupbearer-WebUI (Go ops panel -> ha-cupbearer.yaml)
 #   - Grail CLI + mirror client  (Go -> grail.yaml)
 #   - RW-Mod-Injector            (Java -> cascade-backend-v1.yaml mod surface)
 #   - Cascade plugin hub         (Go -> cascade-plugin-v1.yaml plugin endpoints)
@@ -64,23 +64,23 @@ resolve_repo() {
       return
     fi
   done
-  fail "$name repository not found (set $env_name or place it next to HA-Contract)"
+  fail "$name repository not found (set $env_name or place it next to MC-Contract)"
 }
 
 MATCHCOREARENA_CLIENT_DIR="$(resolve_repo "${MCA_CLIENT_REPO_DIR:-}" MatchCoreArena-Client MCA_CLIENT_REPO_DIR)"
 VELOCITYGATE_DIR="$(resolve_repo "${VELOCITYGATE_REPO_DIR:-}" MatchCoreArena-VelocityGate VELOCITYGATE_REPO_DIR)"
 BEDWARSREL_MCA_DIR="$(resolve_repo "${BEDWARSREL_MCA_REPO_DIR:-}" BedwarsRel-MCA BEDWARSREL_MCA_REPO_DIR)"
-HRPAUTH_SPIGOT_DIR="$(resolve_repo "${HRPAUTH_SPIGOT_REPO_DIR:-}" HRPAuth-Spigot HRPAUTH_SPIGOT_REPO_DIR)"
+HRPAUTH_SPIGOT_DIR="$(resolve_repo "${HRPAUTH_SPIGOT_REPO_DIR:-}" HRPAuth-Velocity HRPAUTH_SPIGOT_REPO_DIR)"
 SAMUELCLIENT_DIR="$(resolve_repo "${SAMUELCLIENT_REPO_DIR:-}" SamuelClient SAMUELCLIENT_REPO_DIR)"
 HASKINPROXY_DIR="$(resolve_repo "${HASKINPROXY_REPO_DIR:-}" HASkinProxy HASKINPROXY_REPO_DIR)"
-HRPAUTH_WEB_DIR="$(resolve_repo "${HRPAUTH_WEB_REPO_DIR:-}" HRPAuth-Web HRPAUTH_WEB_REPO_DIR)"
+HRPAUTH_WEB_DIR="$(resolve_repo "${HRPAUTH_WEB_REPO_DIR:-}" Armorial-WebUI HRPAUTH_WEB_REPO_DIR)"
 YGGDRASIL_DIR="$(resolve_repo "${YGGDRASIL_REPO_DIR:-}" HRPAuth-Yggdrasil-API YGGDRASIL_REPO_DIR)"
 CASCADE_DIR="$(resolve_repo "${CASCADE_REPO_DIR:-}" Cascade CASCADE_REPO_DIR "$HOME/Cascade")"
 AVALON_DIR="$(resolve_repo "${AVALON_REPO_DIR:-}" Avalon AVALON_REPO_DIR)"
 GRAIL_DIR="$(resolve_repo "${GRAIL_REPO_DIR:-}" Grail GRAIL_REPO_DIR)"
 MCA_CASCADE_DIR="$(resolve_repo "${MCA_CASCADE_REPO_DIR:-}" MCA-Cascade MCA_CASCADE_REPO_DIR)"
 MCA_MAINTVIEW_DIR="$(resolve_repo "${MCA_MAINTVIEW_REPO_DIR:-}" MatchCoreArena-MaintenanceView MCA_MAINTVIEW_REPO_DIR)"
-HA_MAINTVIEW_DIR="$(resolve_repo "${HA_MAINTVIEW_REPO_DIR:-}" HA-Services-MaintenanceView HA_MAINTVIEW_REPO_DIR)"
+HA_MAINTVIEW_DIR="$(resolve_repo "${HA_MAINTVIEW_REPO_DIR:-}" Cupbearer-WebUI HA_MAINTVIEW_REPO_DIR)"
 RWMI_DIR="$(resolve_repo "${RWMI_REPO_DIR:-}" RW-Mod-Injector RWMI_REPO_DIR)"
 
 command -v gawk >/dev/null 2>&1 || fail "gawk is required"
@@ -152,7 +152,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
   echo "self-test[3/4]: re-breaking the two fixed texture links must fail hard (no warning backdoor)"
   # Restore clean contracts, then drop the two texture targets that the fixed
   # consumers now call (HASkinProxy -> DELETE /texture/delete/{uuid}/{type},
-  # HRPAuth-Web -> POST /texture/upload/{uuid}). With the known-broken
+  # Armorial-WebUI -> POST /texture/upload/{uuid}). With the known-broken
   # exceptions removed, these unresolved URLs must be HARD failures.
   cp "$ROOT/docs/api/openapi/"*.yaml "$FIX/docs/api/openapi/"
   sed -i 's#^  /texture/delete/{uuid}/{type}:#  /texture/delete-removed:#' \
@@ -335,14 +335,14 @@ while IFS= read -r path; do
   check_url "BedwarsRel-MCA" POST "$path" "$tmpdir/mca-paths.txt" "$tmpdir/cascade-paths.txt"
 done <<<"$bwr_all"
 
-# --- 4. HRPAuth-Spigot (Java; core + relayed yggdrasil business) ---
+# --- 4. HRPAuth-Velocity (Java; core + relayed yggdrasil business) ---
 spigot_urls="$(grep -rhoE '"(/[a-z][^"]*)"' "$HRPAUTH_SPIGOT_DIR/src/main/java" --include='*.java' | tr -d '"' | grep -E '^/(oauth|yggdrasil-api)/' | sort -u)"
-[[ -n "$spigot_urls" ]] || fail "HRPAuth-Spigot: extracted 0 API URLs — refusing to pass silently"
+[[ -n "$spigot_urls" ]] || fail "HRPAuth-Velocity: extracted 0 API URLs — refusing to pass silently"
 while IFS= read -r path; do
   if [[ "$path" == /yggdrasil-api/* ]]; then
-    check_url "HRPAuth-Spigot" POST "${path#/yggdrasil-api}" "$tmpdir/ygg-paths.txt" "$tmpdir/ygg-protocol-paths.txt" "$tmpdir/cascade-paths.txt"
+    check_url "HRPAuth-Velocity" POST "${path#/yggdrasil-api}" "$tmpdir/ygg-paths.txt" "$tmpdir/ygg-protocol-paths.txt" "$tmpdir/cascade-paths.txt"
   else
-    check_url "HRPAuth-Spigot" POST "$path" "$tmpdir/hrpauth-paths.txt" "$tmpdir/cascade-paths.txt"
+    check_url "HRPAuth-Velocity" POST "$path" "$tmpdir/hrpauth-paths.txt" "$tmpdir/cascade-paths.txt"
   fi
 done <<<"$spigot_urls"
 
@@ -369,9 +369,9 @@ while IFS= read -r path; do
   check_url "HASkinProxy" "-" "$path" "$tmpdir/hrpauth-paths.txt" "$tmpdir/cascade-paths.txt"
 done <<<"$hsp_all"
 
-# --- 7. HRPAuth-Web (TS frontend) ---
+# --- 7. Armorial-WebUI (TS frontend) ---
 web_files="$(find "$HRPAUTH_WEB_DIR/src/api" "$HRPAUTH_WEB_DIR/src/utils" "$HRPAUTH_WEB_DIR/src/generated" -name '*.ts' 2>/dev/null || true)"
-[[ -n "$web_files" ]] || fail "HRPAuth-Web: no api/utils/generated TS files found"
+[[ -n "$web_files" ]] || fail "Armorial-WebUI: no api/utils/generated TS files found"
 web_urls="$(
   # ${BackendUrl}/path and buildServiceUrl(BackendUrl, '/path') literals
   {
@@ -384,14 +384,14 @@ web_urls="$(
   }
 )"
 web_urls="$(printf '%s\n' "$web_urls" | grep -v '^$' | sed -E 's#\$\{[a-zA-Z_][a-zA-Z0-9_]*\}#{param}#g' | sort -u)"
-[[ -n "$web_urls" ]] || fail "HRPAuth-Web: extracted 0 backend URLs — refusing to pass silently"
+[[ -n "$web_urls" ]] || fail "Armorial-WebUI: extracted 0 backend URLs — refusing to pass silently"
 while IFS= read -r path; do
   if [[ "$path" == /yggdrasil-api/* ]]; then
-    check_url "HRPAuth-Web" "-" "${path#/yggdrasil-api}" "$tmpdir/ygg-paths.txt" "$tmpdir/ygg-protocol-paths.txt" "$tmpdir/cascade-paths.txt"
+    check_url "Armorial-WebUI" "-" "${path#/yggdrasil-api}" "$tmpdir/ygg-paths.txt" "$tmpdir/ygg-protocol-paths.txt" "$tmpdir/cascade-paths.txt"
   elif [[ "$path" == /skinlib-api/* ]]; then
-    check_url "HRPAuth-Web" "-" "${path#/skinlib-api}" "$tmpdir/skinlib-paths.txt" "$tmpdir/cascade-paths.txt"
+    check_url "Armorial-WebUI" "-" "${path#/skinlib-api}" "$tmpdir/skinlib-paths.txt" "$tmpdir/cascade-paths.txt"
   else
-    check_url "HRPAuth-Web" "-" "$path" "$tmpdir/hrpauth-paths.txt" "$tmpdir/ygg-paths.txt" "$tmpdir/cascade-paths.txt"
+    check_url "Armorial-WebUI" "-" "$path" "$tmpdir/hrpauth-paths.txt" "$tmpdir/ygg-paths.txt" "$tmpdir/cascade-paths.txt"
   fi
 done <<<"$web_urls"
 
@@ -442,7 +442,7 @@ while IFS= read -r path; do
   check_url "MatchCoreArena-MaintenanceView" "-" "$path" "$tmpdir/mca-paths.txt"
 done <<<"$mca_mv_urls"
 
-# --- 12. HA-Services-MaintenanceView (Go ops panel -> Cupbearer) ---
+# --- 12. Cupbearer-WebUI (Go ops panel -> Cupbearer) ---
 # Client package: internal/cupbearer; the
 # called surface is unchanged (/api/v1/deploy/*) plus the delivery face
 # (/api/v1/healthz, /api/v1/manifest, /api/v1/projects).
@@ -454,17 +454,21 @@ ha_mv_urls="$(gawk '
     print m[2]
   }
 ' "$HA_MAINTVIEW_DIR/internal/cupbearer/client.go" | sort -u)"
-[[ -n "$ha_mv_urls" ]] || fail "HA-Services-MaintenanceView: extracted 0 Cupbearer URLs — refusing to pass silently"
+[[ -n "$ha_mv_urls" ]] || fail "Cupbearer-WebUI: extracted 0 Cupbearer URLs — refusing to pass silently"
 while IFS= read -r path; do
-  check_url "HA-Services-MaintenanceView" "-" "$path" "$tmpdir/cupbearer-paths.txt"
+  check_url "Cupbearer-WebUI" "-" "$path" "$tmpdir/cupbearer-paths.txt"
 done <<<"$ha_mv_urls"
 
 # --- 13. Grail CLI + mirror client (Go -> Grail node surface) ---
+# Each pattern is optional per file (a plain publisher CLI need not carry the
+# mirror/yank forms), so every grep is `|| true`: pipefail would otherwise
+# abort the whole run on an empty match. The aggregate check below still
+# refuses a 0-URL extraction, so no match in any pattern fails loudly.
 grail_urls="$(
   {
-    grep -hoE '"/v1/[^"%]*"' "$GRAIL_DIR/main.go" "$GRAIL_DIR/internal/client/client.go" | tr -d '"'
-    grep -hoE 'fmt\.Sprintf\("/v1/[^"]*"' "$GRAIL_DIR/main.go" | sed -E 's#fmt\.Sprintf\(##; s#"##g; s#%s#{param}#g' | grep -v '/$'
-    grep -hoE 'base\+"(yank|deprecate)"' "$GRAIL_DIR/main.go" | sed -E 's#^base\+"#/v1/projects/{param}/channels/{param}/versions/{param}/#; s#"$##'
+    grep -hoE '"/v1/[^"%]*"' "$GRAIL_DIR/main.go" "$GRAIL_DIR/internal/client/client.go" | tr -d '"' || true
+    grep -hoE 'fmt\.Sprintf\("/v1/[^"]*"' "$GRAIL_DIR/main.go" | sed -E 's#fmt\.Sprintf\(##; s#"##g; s#%s#{param}#g' | grep -v '/$' || true
+    grep -hoE 'base\+"(yank|deprecate)"' "$GRAIL_DIR/main.go" | sed -E 's#^base\+"#/v1/projects/{param}/channels/{param}/versions/{param}/#; s#"$##' || true
   } | sort -u)"
 [[ -n "$grail_urls" ]] || fail "Grail: extracted 0 client URLs — refusing to pass silently"
 while IFS= read -r path; do

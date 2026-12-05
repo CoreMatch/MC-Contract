@@ -9,7 +9,7 @@ set -e
 EXIT_CODE=0
 
 # Define sub-directories that are published as independent repositories
-SUB_REPOS=("HRPAuth" "HASkinLib" "WinnerProxy" "HASkinProxy" "HRPAuth-WebUI")
+SUB_REPOS=("HRPAuth" "HASkinLib" "WinnerProxy" "HASkinProxy" "Armorial-WebUI")
 
 echo "Checking for illegal relative links in sub-repository READMEs..."
 

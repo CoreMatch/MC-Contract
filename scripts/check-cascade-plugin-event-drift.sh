@@ -7,7 +7,7 @@
 #   1. Cascade hub code       — scripts/eventnames (go/ast) over
 #                               internal/plugin/plugin.go::allEventNames in the
 #                               Cascade checkout. Cascade has no in-repo
-#                               scripts/ dir and HA-Contract may not add one,
+#                               scripts/ dir and MC-Contract may not add one,
 #                               so the extractor lives here and parses the
 #                               negotiation slice directly (not a grep).
 #   2. this repo's openapi    — /events/* paths in
@@ -57,7 +57,7 @@ resolve_cascade() {
 			return
 		fi
 	done
-	fail "Cascade repository not found (set CASCADE_REPO_DIR or place it next to HA-Contract)"
+	fail "Cascade repository not found (set CASCADE_REPO_DIR or place it next to MC-Contract)"
 }
 
 CASCADE_DIR="$(resolve_cascade "${CASCADE_REPO_DIR:-}")"
@@ -128,7 +128,7 @@ if ! code_events="$("$tmpdir/eventnames" "$PLUGIN_GO")"; then
 fi
 [[ -n "$code_events" ]] || fail "Cascade hub code yielded 0 events — refusing to compare against nothing"
 
-# --- source 2: HA-Contract openapi /events/* paths ---
+# --- source 2: MC-Contract openapi /events/* paths ---
 if ! contract_events="$(python3 - "$CONTRACT_YAML" <<'PY'
 import sys
 try:
@@ -163,7 +163,7 @@ while IFS= read -r name; do
 		drift=1
 	fi
 	if ! grep -qxF "$name" <<<"$contract_events"; then
-		echo "DRIFT: template plugin subscribes to event '$name' missing from the HA-Contract openapi /events/* paths"
+		echo "DRIFT: template plugin subscribes to event '$name' missing from the MC-Contract openapi /events/* paths"
 		drift=1
 	fi
 done <<<"$template_events"
@@ -181,7 +181,7 @@ while IFS= read -r name; do
 	drift=1
 	present=(); missing=()
 	(( in_code )) && present+=("Cascade hub code") || missing+=("Cascade hub code")
-	(( in_contract )) && present+=("HA-Contract openapi") || missing+=("HA-Contract openapi")
+	(( in_contract )) && present+=("MC-Contract openapi") || missing+=("MC-Contract openapi")
 	join() { local IFS=', '; echo "$*"; }
 	echo "DRIFT: event '$name' missing from [$(join "${missing[@]}")] (present in: $(join "${present[@]}"))"
 done <<<"$union"
