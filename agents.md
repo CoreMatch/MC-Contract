@@ -1,15 +1,15 @@
 # Agents Guide
 
-This document instructs AI agents on how to work within the **HA-Contract** repository. Every agent operating in this repository MUST read this file before starting any task.
+This document instructs AI agents on how to work within the **MC-Contract** repository. Every agent operating in this repository MUST read this file before starting any task.
 
 ## Repository Overview and Scope
 
-HA-Contract is the single-source-of-truth **contract and documentation center** for the [CoreMatch](https://github.com/CoreMatch) HA (High-performance Authentication) system. The services themselves live in **separate sibling repositories**. This repository exists for **secondary development** on top of the HA platform: new services, clients, and integrations are built against the contracts defined here, and this is the single place where those contracts are kept current.
+MC-Contract is the single-source-of-truth **contract and documentation center** for the [CoreMatch](https://github.com/CoreMatch) HA (High-performance Authentication) system. The services themselves live in **separate sibling repositories**. This repository exists for **secondary development** on top of the HA platform: new services, clients, and integrations are built against the contracts defined here, and this is the single place where those contracts are kept current.
 
 ## Documentation Directories
 
 1. **No project maintains its own contracts or documentation.** Service repositories do not keep their own API specs or development documentation.
-2. **All contracts are centralized in this repository.** HA-Contract is the single source of truth: the OpenAPI specs in `docs/api/openapi/` define the contract, and code must match the spec, not the other way around. Do NOT rely on code comments or in-repo READMEs as the authoritative API source.
+2. **All contracts are centralized in this repository.** MC-Contract is the single source of truth: the OpenAPI specs in `docs/api/openapi/` define the contract, and code must match the spec, not the other way around. Do NOT rely on code comments or in-repo READMEs as the authoritative API source.
 3. **All documentation is centralized in the [Wiki](https://wiki.mcnb.dev/).** Deployment and operations documentation belongs there and must not be added to this repository. Exception: this repository's own `knowledge/` directory holds internal ADR-style memos about this project's design and operations; it is not outward-facing documentation and is outside the Wiki centralization above.
 
 If a service repository keeps a README at all, limit it to build-and-run entry points; do not add development or deployment documentation there.
@@ -57,4 +57,4 @@ When creating new endpoints, declare the required auth level and document it in 
 | # | Item | Owner | Depends On | Status | Notes |
 |---|---|---|---|---|---|
 | 1.1 | *Example: Ensure all business routes appear in OpenAPI specs* | *HRPAuth, HASkinLib* | *—* | *Pending* | *Use `check-business-api-drift.sh` to verify* |
-| 2.1 | `POST /admin/force-bind`: transfer `mojang_uuid` from proxy account (cbh=0) to manual account, delete proxy account | HRPAuth-Yggdrasil-API | — | Implemented (2026-11-05) | Author-approved placement: implemented in HRPAuth-Yggdrasil-API (spec in `docs/api/openapi/hrpauth-yggdrasil-business.yaml`); target credentials verified via core `/internal/verify-credentials`; Velocity plugin (`HRPAuth-Spigot`) `ForceBindCommand` is the caller |
+| 2.1 | `POST /admin/force-bind`: transfer `mojang_uuid` from proxy account (cbh=0) to manual account, delete proxy account | HRPAuth-Yggdrasil-API | — | Implemented (2026-11-05) | Author-approved placement: implemented in HRPAuth-Yggdrasil-API (spec in `docs/api/openapi/hrpauth-yggdrasil-business.yaml`); target credentials verified via core `/internal/verify-credentials`; Velocity plugin (`HRPAuth-Velocity`) `ForceBindCommand` is the caller |

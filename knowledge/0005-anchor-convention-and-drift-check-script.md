@@ -44,7 +44,7 @@ repository it is run from, verifies every anchor per the rules above, prints
 a problem list, and exits non-zero on any failure:
 
 ```bash
-bash /home/lnb/Desktop/HA/HA-Contract/scripts/check-knowledge-anchors.sh
+bash /home/lnb/Desktop/HA/MC-Contract/scripts/check-knowledge-anchors.sh
 ```
 
 The checker carries a self-test fixture (`scripts/tests/anchor-fixture/`,
@@ -60,7 +60,7 @@ any repository fails.
 checker itself, never by hand:
 
 ```bash
-bash /home/lnb/Desktop/HA/HA-Contract/scripts/check-knowledge-anchors.sh --stamp
+bash /home/lnb/Desktop/HA/MC-Contract/scripts/check-knowledge-anchors.sh --stamp
 ```
 
 `--stamp` rewrites `knowledge/*.md`, adding/refreshing `fp=` on every
@@ -73,7 +73,7 @@ re-read the cited code and either fix the anchor range (content moved) or
 re-run `--stamp` (the citation was meant to follow the edit). Do not delete
 the fingerprint or bypass the check to silence it.
 
-**Manual defense line for checker changes.** HA-Contract main has no branch
+**Manual defense line for checker changes.** MC-Contract main has no branch
 protection (deliberate, 2026-11-08: many sessions push directly), so the
 only gate on the checker script itself is this rule: **any change to
 `scripts/check-knowledge-anchors.sh` must pass `--self-test` locally before

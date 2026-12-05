@@ -15,7 +15,7 @@ Armorial Contract gives Armorial service integrators versioned API schemas, Open
 
 ## Learn more
 
-- [Armorial Contract on GitHub](https://github.com/CoreMatch/HA-Contract) — canonical repository
+- [Armorial Contract on GitHub](https://github.com/CoreMatch/MC-Contract) — canonical repository
 - [OpenAPI definitions](docs/api/openapi/) — versioned service contracts
 - [Business API drift check](scripts/check-business-api-drift.sh) — route-to-contract comparison
 - [Armorial Wiki](https://wiki.mcnb.dev/) — deployment and development documentation

@@ -1,9 +1,9 @@
 # Provenance (migration header; contract content below is unchanged):
 #   source repo:    https://github.com/CoreMatch/Cascade
-#   source path:    HA-Contract/openapi/cascade-backend-v1.yaml
+#   source path:    MC-Contract/openapi/cascade-backend-v1.yaml
 #   source commit:  f94f511
 #   migrated on:    2026-11-04
-#   authority:      From this migration on, HA-Contract is the single source
+#   authority:      From this migration on, MC-Contract is the single source
 #                   of truth for the Cascade backend contract. The copy in the
 #                   Cascade repository is historical and must not diverge.
 openapi: 3.1.0

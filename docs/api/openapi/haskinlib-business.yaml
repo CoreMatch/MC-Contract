@@ -5,7 +5,7 @@ info:
   description: >
     Unified specification for HASkinLib business interfaces. Rebuilt
     2026-11-04 from the current implementation (the previous version of this
-    file was removed in HA-Contract commit badff2a, 2026-10-07).
+    file was removed in MC-Contract commit badff2a, 2026-10-07).
 
     1.1.0 (2026-11-12): `GET /profile/textures` confirmed by the author as
     part of the contract surface (previously shelved). Its `data` envelope is

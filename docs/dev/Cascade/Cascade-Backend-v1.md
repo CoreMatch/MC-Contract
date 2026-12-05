@@ -1,10 +1,10 @@
 > **Provenance** (migration header; contract content below is unchanged)
 >
 > - Source repository: [CoreMatch/Cascade](https://github.com/CoreMatch/Cascade)
-> - Source path: `HA-Contract/Cascade-Backend-v1.md`
+> - Source path: `MC-Contract/Cascade-Backend-v1.md`
 > - Source commit: `f94f511`
 > - Migrated on: 2026-11-04
-> - Authority: from this migration on, **HA-Contract is the single source of
+> - Authority: from this migration on, **MC-Contract is the single source of
 >   truth** for the Cascade backend contract (this document and
 >   [`../../api/openapi/cascade-backend-v1.yaml`](../../api/openapi/cascade-backend-v1.yaml)).
 >   The copy left in the Cascade repository is historical and must not diverge.
@@ -14,7 +14,7 @@
 >   transport selection from the declared trust strategy) and **v1.2.1**
 >   (coverage-matrix clarifications: reserved `UNSUPPORTED_VERSION`, retry
 >   scope), 2026-11-08 as **v1.3** (read-only room mod manifest and mod
->   file endpoints) by HA-Contract; see [Changelog](#changelog).
+>   file endpoints) by MC-Contract; see [Changelog](#changelog).
 
 ---
 

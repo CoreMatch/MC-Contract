@@ -15,7 +15,7 @@ Armorial Contract 为 Armorial 服务集成者提供版本化 API 架构、OpenA
 
 ## 进一步了解
 
-- [GitHub 上的 Armorial Contract](https://github.com/CoreMatch/HA-Contract) — 规范仓库
+- [GitHub 上的 Armorial Contract](https://github.com/CoreMatch/MC-Contract) — 规范仓库
 - [OpenAPI 定义](docs/api/openapi/) — 版本化服务契约
 - [业务 API 漂移检查](scripts/check-business-api-drift.sh) — 路由与契约比对
 - [Armorial Wiki](https://wiki.mcnb.dev/) — 部署与开发文档

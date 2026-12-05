@@ -14,7 +14,7 @@ info:
     this surface uses the unified envelope
     `{"success": false, "code": ..., "message": ..., "meta": {"request_id": ...}}`
     (see `components.schemas.ErrorEnvelope`). Facade-level `code` values are
-    the `lower_snake` codes registered in HA-Contract
+    the `lower_snake` codes registered in MC-Contract
     `docs/api/error-codes.md` (`cascade_room_conflict`,
     `cascade_backend_unavailable`, `cascade_invalid_internal_key`,
     `cascade_database_not_configured`, `cascade_binding_not_found`,
@@ -359,7 +359,7 @@ components:
       description: >-
         Unified shape of every Cascade management-API error response
         (v1.1). Facade-level codes are the lower_snake codes registered in
-        HA-Contract docs/api/error-codes.md; backend answers keep their
+        MC-Contract docs/api/error-codes.md; backend answers keep their
         UPPER_SNAKE contract code, status, and message verbatim.
       required: [success, code, message, meta]
       properties:

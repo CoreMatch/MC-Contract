@@ -159,7 +159,7 @@ paths:
     get:
       summary: Binary-only projection of the manifest
       description: >
-        Projects view of the manifest consumed by HA-Services-MaintenanceView.
+        Projects view of the manifest consumed by Cupbearer-WebUI.
         No auth.
       responses:
         '200':
@@ -1082,5 +1082,5 @@ components:
       description: >
         Shared deploy token held in the orchestrator's local credentials file
         (never in the repository). Forwarded server-side by the ops panel
-        (HA-Services-MaintenanceView); browsers never see it. Mutating
+        (Cupbearer-WebUI); browsers never see it. Mutating
         endpoints fail closed (503) when the token is not configured.

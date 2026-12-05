@@ -10,13 +10,13 @@ scripts, and the anchor-convention entry below.
 
 | Repository | Knowledge directory |
 |---|---|
-| Armorial | `hrpauth/Armorial/knowledge/` (incl. `archive/` historical docs) |
+| Armorial-Core (formerly `Armorial`) | `hrpauth/Armorial-Core/knowledge/` (incl. `archive/` historical docs) |
 | HRPAuth-Yggdrasil-API | `HRPAuth-Yggdrasil-API/knowledge/` |
 | HASkinLib | `HASkinLib/knowledge/` (incl. `archive/`) |
 | HASkinProxy | `HASkinProxy/knowledge/` |
 | WinnerProxy | `WinnerProxy/knowledge/` (incl. `archive/`) |
-| HA-Cupbearer | `HA-Cupbearer/knowledge/` |
-| HA-Services-MaintenanceView | `HA-Services-MaintenanceView/knowledge/` |
+| Cupbearer (repo `CoreMatch/Cupbearer`, Go module `HA-Cupbearer`) | `Cupbearer/knowledge/` |
+| Cupbearer-WebUI (repo `CoreMatch/Cupbearer-WebUI`, Go module `HA-Services-MaintenanceView`) | `Cupbearer-WebUI/knowledge/` |
 | HA-WebUI-SDKHandler | `HA-WebUI-SDKHandler/knowledge/` |
 | MatchCoreArena-Server | `MatchCoreArena-Server/knowledge/` |
 | Avalon | `Avalon/knowledge/` (game-engine ADRs, migrated 2026-11-07) |
