@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grail API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     Contract for Grail, the HA ecosystem's artifact distribution upstream:
     an origin plus tiered pull-only mirrors, publishing signed artifacts
@@ -51,6 +51,12 @@ info:
     - Fallback limits (D10): fetching nodes enforce signature/digest
       verification, size caps, refuse redirects to internal addresses
       (SSRF), never proxy external credentials.
+
+    0.2.0 (2026-12-06): `SyncChanges.tier` documented as required — the node
+    has always sent it and the downstream derives its own tier from it, so the
+    schema was simply missing the field. The surface is implemented inside
+    Cupbearer (`internal/distribution`), which is where the drift check reads
+    it; the standalone Grail node repository is an archived snapshot.
 servers:
   - url: /
 
@@ -711,6 +717,12 @@ components:
         cursor; removed notifies physical removals.
       properties:
         cursor: { type: string, description: Opaque cursor for the next sync. }
+        tier:
+          type: integer
+          description: >
+            The serving node's distance from the origin (origin is 0, a
+            mirror is upstream+1); -1 before a mirror has synced anything.
+            The downstream node derives its own tier as tier+1.
         keyring: { $ref: '#/components/schemas/Envelope' }
         states: { $ref: '#/components/schemas/Envelope' }
         manifests:
@@ -719,7 +731,7 @@ components:
         removed:
           type: array
           items: { $ref: '#/components/schemas/VersionRef' }
-      required: [cursor, manifests]
+      required: [cursor, tier, manifests]
 
     RegisterNodeRequest:
       type: object
