@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.10.0
+  version: 1.11.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -120,6 +120,26 @@ info:
     and run steps expose each action result. Foreign, container and plugin
     projects never execute these hooks. The manifest section is modeled as
     `components.schemas.DeployManifestHooks`.
+
+    Since contract 1.11.0 the orchestrator carries a single global release
+    channel as a runtime-persistent setting (`GET`/`POST
+    /api/v1/deploy/release-channel`). The channel reuses the bare-metal Grail
+    channel vocabulary (`release` / `candidate` / `ci`) plus `default`, where
+    `default` means no override — each bare-metal project keeps the channel
+    declared in its own `deploy-manifest.yaml`. When an explicit channel is
+    set it is applied at orchestration time to every project whose artifact
+    source is `grail`, overriding the manifest channel in the in-memory
+    resolved manifest only; no project repository manifest is ever rewritten
+    (deploy-time override, never write-back). The setting is one value for the
+    whole fleet: it cannot be pinned per project, and changing it later applies
+    to all projects at once but takes effect on the next deploy run (it does
+    not by itself trigger a re-deploy). Container-path projects resolve images,
+    not Grail channels, so the channel is irrelevant to them: the container
+    surface is Release-only (candidate/ci are not offered). POST is gated by
+    X-Deploy-Token (fail-closed). Since contract 1.11.0 the
+    `/api/v1/deploy/run` body additionally documents the already-implemented
+    per-run `target_versions` map (project -> explicitly registered version),
+    aligning the contract with the implementation.
 servers:
   - url: /
 
@@ -378,6 +398,59 @@ paths:
         '503':
           description: Orchestration disabled or deploy token not configured
 
+  /api/v1/deploy/release-channel:
+    get:
+      tags: [deploy]
+      summary: 查询全局发布通道常驻值
+      description: |
+        返回 orchestrator 维护的唯一全局发布通道。取值为 `default`（不覆盖，各裸金属
+        项目沿用自身 deploy-manifest.yaml 声明的渠道）、`release`、`candidate`、`ci`。
+        该值仅作用于走 Grail 取件的裸金属项目（部署时内存覆盖，绝不回写项目清单）；
+        容器路径走镜像、不经 Grail 渠道，因此对其无意义（容器面仅 Release）。
+        这是整套部署的单一全局值，不能按项目分别钦点。
+      operationId: getDeployReleaseChannel
+      responses:
+        '200':
+          description: 当前全局发布通道
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseChannel'
+              example: { "channel": "default", "available": ["default", "release", "candidate", "ci"] }
+        '500': { description: 读取 settings 失败 }
+    post:
+      tags: [deploy]
+      summary: 设置全局发布通道（一次改全部，下次部署生效）
+      description: |
+        写入唯一的全局发布通道常驻值（`default` / `release` / `candidate` / `ci`）。
+        该操作只更新常驻值，下次部署运行时生效，不触发自动重部；且一次作用于全部
+        Grail 裸金属项目，无法按项目分别设置。非法枚举值返回 400。需要 X-Deploy-Token
+        （fail-closed）。容器路径项目不受该值影响（容器面仅限 Release）。
+      operationId: postDeployReleaseChannel
+      security:
+        - deployToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel:
+                  type: string
+                  enum: [default, release, candidate, ci]
+                  description: 全局发布通道；`default` 表示不覆盖、各项目沿用清单声明
+            example: { "channel": "release" }
+      responses:
+        '200':
+          description: 设置成功，回显生效值
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseChannel'
+        '400': { description: channel 非法枚举 }
+        '500': { description: 落盘失败 }
   /api/v1/deploy/run:
     post:
       summary: Start an orchestration deploy run
@@ -413,6 +486,12 @@ paths:
                   type: array
                   items: { type: string }
                 group: { type: string }
+                target_versions:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: |
+                    project -> 显式登记的产物版本。为空表示各 grail 项目按当前全局发布通道
+                    解析最新版本;指定版本时按该固定版本部署。
                 dry_run: { type: boolean }
                 auto_rollback_on_fail: { type: boolean }
       responses:
@@ -787,6 +866,22 @@ paths:
 
 components:
   schemas:
+    ReleaseChannel:
+      type: object
+      description: >
+        Orchestrator 维护的唯一全局发布通道。channel 为当前生效值;available 为可选值
+        (default=不覆盖,各裸金属项目沿用清单渠道;release/candidate/ci 复用 Grail 渠道
+        词表)。容器路径项目不受该值影响。该值为整套部署的单一全局值,不能按项目分别钦点。
+      required: [channel, available]
+      properties:
+        channel:
+          type: string
+          enum: [default, release, candidate, ci]
+        available:
+          type: array
+          items:
+            type: string
+            enum: [default, release, candidate, ci]
     DeployManifestHooks:
       type: object
       description: Optional `hooks` section of a bare-metal Tinyvisor deploy manifest.
