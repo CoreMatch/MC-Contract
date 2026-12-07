@@ -1,10 +1,12 @@
 openapi: 3.1.0
 info:
   title: Armorial Business API
-  version: 1.2.0
+  version: 1.3.0
   description: >
     Unified specification for Armorial business interfaces. Yggdrasil compatible
     interfaces are outside the scope of this file.
+
+    1.3.0 adds optional scopes on configured service-client seeds.
 
     1.2.0 (2026-11-26): adds migration-owned Core user provisioning and
     compensation semantics used by the HRPAuth-Yggdrasil-API lazy-migration
@@ -113,12 +115,15 @@ paths:
         are the built-in super client (credentials from core config
         `oauth2.super_client_id` / `super_client_secret`), per-service
         clients declared in core config `oauth2.service_clients`
-        (`client_id` / `client_secret` / optional `name`) and seeded
+        (`client_id`, `client_secret`, optional `name` and `scopes` list) and seeded
         idempotently into `oauth2_clients` at startup, or per-service
         clients self-registered through `POST /oauth/register`. Seeded and
         self-registered rows are confidential, `client_credentials`-only,
         `is_super=false`, `is_active=true`; existing rows are never
-        overwritten. Seed entries whose `client_secret` equals the super
+        overwritten. A new seed defaults to an empty scope grant. Each requested
+        scope must belong to the known service scope set and the allowlist
+        for that client ID. An invalid grant fails the seed transaction.
+        Seed entries whose `client_secret` equals the super
         client secret are skipped with a warning (the root credential is
         never copied into an ordinary client row). Their tokens resolve as
         service tokens and satisfy ops (level 2) auth checks.
