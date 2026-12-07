@@ -422,6 +422,116 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/container/environment:
+    post:
+      summary: Probe the container runtime environment
+      description: >
+        Runs the container environment probes on the target CB host: Docker
+        daemon reachability, docker compose availability, and Compose project
+        name validity plus occupation (existing containers and volumes under
+        that project label). A missing runtime is reported as failed
+        prerequisites in a 200 response, not a transport error: the first-run
+        draft stays intact and the operator re-checks after fixing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                project_name:
+                  type: string
+                  description: >
+                    Compose project name to probe. Empty defaults to
+                    "armorial". Must match ^[a-z0-9][a-z0-9_-]*$ to be valid.
+      responses:
+        '200':
+          description: Environment probe result (may report failed prerequisites)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerEnvironmentEnvelope'
+        '400':
+          description: Invalid container environment payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/container/plan:
+    post:
+      summary: Compute the container orchestration review plan
+      description: >
+        Assembles the five-screen container review data (environment, services
+        and images, network and storage, confirmation, run and delivery) for
+        the selected service set. The plan is a pure read: no image is pulled,
+        no container is started, nothing is written. `revision` binds the
+        probe snapshot, the selection and the settings preview revision, so
+        any input change invalidates it. Image references stay blocked until
+        parent release metadata provides them, and `apply_enabled` remains
+        false until Cupbearer-side compose override execution lands.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContainerRequest'
+      responses:
+        '200':
+          description: Container plan (may carry blockers)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerPlanEnvelope'
+        '400':
+          description: Invalid container plan request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Settings processing failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/postsetup/overview:
+    post:
+      summary: Read the post-setup overview for one instance
+      description: >
+        Instance-scoped read-only aggregation behind the post-setup entry:
+        pending items with precise remedy pointers, services and dependencies,
+        access and hosting, credentials (field names only, never plaintext)
+        and recent runs with rollback state. Opening the page performs reads
+        only; editing reuses the first-run editor and applying reuses the
+        same preview/apply engine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsRequest'
+      responses:
+        '200':
+          description: Post-setup overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostSetupOverviewEnvelope'
+        '400':
+          description: Invalid settings request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Overview aggregation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /api/settings/preview:
     post:
       summary: Preview the shared settings form
@@ -1436,6 +1546,414 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/RollbackPoint'
+
+    ContainerRequest:
+      allOf:
+        - $ref: '#/components/schemas/SettingsRequest'
+        - type: object
+          properties:
+            project_name:
+              type: string
+              description: Compose project name; empty defaults to "armorial"
+
+    ContainerEnvironment:
+      type: object
+      required:
+        - host
+        - docker_ok
+        - compose_ok
+        - project_name
+        - project_name_valid
+        - collides
+      properties:
+        host:
+          type: string
+          description: Target CB host identifier
+        docker_ok:
+          type: boolean
+        docker_detail:
+          type: string
+          description: Failed prerequisite explanation when Docker is unreachable
+        compose_ok:
+          type: boolean
+        compose_detail:
+          type: string
+        project_name:
+          type: string
+        project_name_valid:
+          type: boolean
+          description: Name matches the Compose constraint ^[a-z0-9][a-z0-9_-]*$
+        existing_containers:
+          type: array
+          items:
+            type: string
+        existing_volumes:
+          type: array
+          items:
+            type: string
+        collides:
+          type: boolean
+          description: Project name already exists - rename or go through import
+
+    ContainerService:
+      type: object
+      required:
+        - project
+        - reason
+      properties:
+        project:
+          type: string
+        version:
+          type: string
+        reason:
+          type: string
+          description: Selection reason (locked / required dependency / SDK fact / operator check)
+        architecture:
+          type: string
+          description: Resolved target architecture (empty when upstream gives none)
+        image:
+          type: string
+          description: Image reference from parent release metadata; missing means blocked
+        digest:
+          type: string
+        base_webui:
+          type: boolean
+          description: Base static WebUI - has artifacts and a hosting destination even without an SDK handler
+        hosting_destination:
+          type: string
+        blocked:
+          type: boolean
+        block_reason:
+          type: string
+          description: Points back at the version / parent-selection fix path
+
+    ContainerListener:
+      type: object
+      required:
+        - project
+        - name
+        - container_port
+        - host_bind
+        - published_port
+        - internal_address
+      properties:
+        project:
+          type: string
+        name:
+          type: string
+        container_port:
+          type: string
+          description: Port the service listens on inside the container
+        host_bind:
+          type: string
+        published_port:
+          type: string
+          description: Host-side published port from the settings preview
+        internal_address:
+          type: string
+          description: Peer access address via the Compose network
+
+    ContainerMount:
+      type: object
+      required:
+        - project
+        - container_path
+        - existing
+      properties:
+        project:
+          type: string
+        container_path:
+          type: string
+        host_path:
+          type: string
+          description: Host path form (mutually exclusive with named_volume)
+        named_volume:
+          type: string
+        existing:
+          type: boolean
+          description: Reuses an existing volume or directory - a retry must not discard it
+
+    ContainerExternalConnection:
+      type: object
+      required:
+        - project
+      properties:
+        project:
+          type: string
+        requirement:
+          type: string
+
+    ContainerPlan:
+      type: object
+      required:
+        - revision
+        - environment
+        - services
+        - listeners
+        - mounts
+        - external
+        - blockers
+        - apply_enabled
+      properties:
+        revision:
+          type: string
+          description: Digest binding probes, selection and preview revision
+        environment:
+          $ref: '#/components/schemas/ContainerEnvironment'
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainerService'
+        listeners:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainerListener'
+        mounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainerMount'
+        external:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainerExternalConnection'
+        blockers:
+          type: array
+          description: Items that must be resolved before applying the orchestration
+          items:
+            type: string
+        apply_enabled:
+          type: boolean
+        apply_note:
+          type: string
+          description: Why applying is not yet enabled (Cupbearer-side execution pending)
+        run_steps_note:
+          type: string
+          description: Points at the execution ledger endpoints for run and delivery
+
+    ContainerEnvironmentEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ContainerEnvironment'
+
+    ContainerPlanEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ContainerPlan'
+
+    PostSetupInstance:
+      type: object
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+        root_manifest_path:
+          type: string
+        source_root:
+          type: string
+
+    PostSetupPendingItem:
+      type: object
+      required:
+        - kind
+        - title
+        - remedy
+      properties:
+        kind:
+          type: string
+          enum:
+            - missing_component
+            - homepage_pending
+            - external_credential_consumer
+            - interrupted_run
+            - blocker
+        title:
+          type: string
+        detail:
+          type: string
+        operation_id:
+          type: string
+          description: Ties the item back to the run it can resume
+        remedy:
+          type: string
+          enum:
+            - complete_draft
+            - verify_homepage
+            - ledger_retry
+            - edit_settings
+
+    PostSetupService:
+      type: object
+      required:
+        - project
+        - sdk_capability
+      properties:
+        project:
+          type: string
+        version:
+          type: string
+        manager:
+          type: string
+        health:
+          type: string
+        sdk:
+          type: string
+        sdk_capability:
+          $ref: '#/components/schemas/SDKCapability'
+        missing_dependencies:
+          type: array
+          items:
+            type: string
+        locked:
+          type: boolean
+
+    PostSetupSite:
+      type: object
+      required:
+        - project
+        - hosting
+        - homepage_verified
+      properties:
+        project:
+          type: string
+        public_url:
+          type: string
+        hosting:
+          $ref: '#/components/schemas/HostingOwner'
+        static_root:
+          type: string
+        revision:
+          type: string
+        homepage_verified:
+          type: boolean
+        last_checked_at:
+          type: string
+        verified_at:
+          type: string
+        operation_id:
+          type: string
+
+    PostSetupCredential:
+      type: object
+      required:
+        - service
+        - field
+        - kind
+      properties:
+        service:
+          type: string
+        field:
+          type: string
+          description: Field name only - plaintext never leaves the server
+        kind:
+          type: string
+          enum:
+            - database_account
+            - client_credential
+            - secret
+        assigned_services:
+          type: array
+          items:
+            type: string
+        last_verified:
+          type: string
+
+    PostSetupRun:
+      type: object
+      required:
+        - operation_id
+        - status
+      properties:
+        operation_id:
+          type: string
+        kind:
+          type: string
+        mode:
+          type: string
+        status:
+          type: string
+        updated_at:
+          type: string
+        failed_steps:
+          type: array
+          items:
+            type: string
+        rollback_points:
+          type: array
+          items:
+            $ref: '#/components/schemas/RollbackPoint'
+        interrupted:
+          type: boolean
+
+    PostSetupOverview:
+      type: object
+      required:
+        - instance
+        - pending_items
+        - services
+        - sites
+        - credentials
+        - runs
+      properties:
+        instance:
+          $ref: '#/components/schemas/PostSetupInstance'
+        pending_items:
+          type: array
+          description: Empty means nothing pending - the section is hidden
+          items:
+            $ref: '#/components/schemas/PostSetupPendingItem'
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostSetupService'
+        sites:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostSetupSite'
+        credentials:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostSetupCredential'
+        runs:
+          type: array
+          description: Recent runs for this instance, newest first
+          items:
+            $ref: '#/components/schemas/PostSetupRun'
+        note:
+          type: string
+          description: Reading boundary and un-wired upstream caveats
+
+    PostSetupOverviewEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PostSetupOverview'
 
     ApplyResultEnvelope:
       type: object
