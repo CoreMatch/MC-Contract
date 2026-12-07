@@ -152,6 +152,21 @@ The following error codes are the stable registry for current Armorial business 
 | `cascade_invalid_internal_key` | Cascade management API: the `X-Internal-Key` header is missing or does not match the key issued by Armorial Core |
 | `cascade_database_not_configured` | Cascade management API: the endpoint needs the player-binding database, which is not available |
 | `cascade_binding_not_found` | Cascade management API: no player binding exists for the given game UUID, or (on the claim path) no unclaimed binding exists (HTTP 404) |
+| `invalid_operation_request` | Cupbearer-WebUI first-run operation: the operation request body is invalid — malformed JSON, an unknown `kind`/`mode`/`status`, a missing operation ID, or a malformed receipt body (HTTP 400) |
+| `operation_not_found` | Cupbearer-WebUI first-run operation: no operation record exists for the given ID (HTTP 404) |
+| `receipt_not_found` | Cupbearer-WebUI first-run operation: the operation exists but has no branch-specific completion receipt yet (HTTP 404). A preview, a dry run, an unrelated historical deployment or a single successful file registration in a larger restore never produces one. |
+| `invalid_receipt` | Cupbearer-WebUI first-run operation: the completion receipt is rejected — the homepage is missing, is not an absolute http/https URL, or is the panel's own login address (HTTP 400) |
+| `operation_store_failed` | Cupbearer-WebUI first-run operation: the operation store could not be read or written (HTTP 500) |
+| `invalid_settings_request` | Cupbearer-WebUI shared settings form: the preview/apply/selection request body is invalid or the input cannot be resolved (HTTP 400) |
+| `stale_preview` | Cupbearer-WebUI shared settings form: the submitted `preview_revision` no longer matches the recomputed plan — the source configuration or the input changed, so the preview is invalidated and nothing was written (HTTP 409) |
+| `settings_blocked` | Cupbearer-WebUI shared settings form: the plan still carries blockers, so nothing was applied (HTTP 409). The blocker list is in `data.blockers`. |
+| `settings_failed` | Cupbearer-WebUI shared settings form: the request could not be processed (HTTP 500) |
+| `invalid_import_request` | Cupbearer-WebUI import inspector: the inspect request body is invalid, or the upload is not a multipart request with a `file` field, or the staged upload is empty (HTTP 400) |
+| `import_source_rejected` | Cupbearer-WebUI import inspector: the import source was refused — outside the configured import roots, archive traversal, absolute or escaping entries, oversized expansion, too many entries, a mismatched checksum, a missing developer manifest, or duplicate resolved projects (HTTP 400). The reasons are listed in `data.errors`. |
+| `import_root_not_configured` | Cupbearer-WebUI import inspector: a server-side import source was requested but `server.import_roots` is not configured (HTTP 403) |
+| `import_upload_too_large` | Cupbearer-WebUI import inspector: the uploaded file exceeds `server.import_max_bytes` (HTTP 413) |
+| `import_upload_empty` | Cupbearer-WebUI import inspector: the uploaded file is empty (HTTP 400) |
+| `import_upload_failed` | Cupbearer-WebUI import inspector: the upload could not be written to the private staging directory (HTTP 400) |
 
 Cascade note: the backend-facing `/v1` surface is governed by
 `docs/dev/Cascade/Cascade-Backend-v1.md`, whose stable `UPPER_SNAKE` error

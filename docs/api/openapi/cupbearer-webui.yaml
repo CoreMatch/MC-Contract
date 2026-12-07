@@ -1,0 +1,1076 @@
+openapi: 3.1.0
+info:
+  title: Cupbearer-WebUI Armorial first-run API
+  version: 1.0.0
+  description: >
+    Contract for the Cupbearer-WebUI ops panel surface added for the Armorial
+    first-run flow (spec: `knowledge/0009-armorial-first-run.md` in
+    `CoreMatch/Cupbearer-WebUI`).
+
+    Scope: the operation ledger, the shared settings form (resolve / preview /
+    apply), service selection resolution, and the four-source import inspector.
+
+    Response envelope: every endpoint answers with the panel envelope
+    `{"success": true, "message": "...", "data": {...}}` on success and
+    `{"success": false, "message": "...", "code": "<stable_code>", "error": "..."}`
+    on failure. `code` is the stable identifier registered in
+    `docs/api/error-codes.md`; `error` is human-readable detail and may be
+    absent.
+
+    Secrets: no endpoint in this file returns a plaintext credential. Secret
+    field values are masked (`••••`) in previews, operation drafts are redacted
+    before they are persisted, and orchestration/bootstrap passthrough
+    responses replace secret-bearing values with an opaque reference
+    (`opaque:<sha256前8位>`).
+servers:
+  - url: /
+    description: Cupbearer-WebUI panel (same origin as the panel UI)
+security:
+  - panelSession: []
+paths:
+  /api/operations:
+    post:
+      summary: Create or resume a first-run operation
+      description: >
+        Creates an operation record, or resumes an existing one. Resuming is
+        what makes a refresh, a double submit, a dry run or a failed health
+        check continue under the same operation ID instead of producing a
+        second operation.
+
+        The draft is redacted before it is persisted: any key whose name
+        contains `password`, `secret`, `token`, `api_key` or `key`
+        (case-insensitive) has its value replaced by a mask. A plaintext
+        credential is never written to disk.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationCreateRequest'
+      responses:
+        '201':
+          description: Operation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationEnvelope'
+        '200':
+          description: Existing operation resumed (no duplicate record)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationEnvelope'
+        '400':
+          description: Invalid operation request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Operation store failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}:
+    get:
+      summary: Read a first-run operation
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      responses:
+        '200':
+          description: Operation record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationEnvelope'
+        '400':
+          description: Missing operation ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/receipt:
+    get:
+      summary: Read the branch-specific completion receipt
+      description: >
+        Returns the receipt only when the operation is `completed` and carries a
+        non-empty homepage. A preview, a dry run, an unrelated historical
+        deployment or a single successful file registration in a larger restore
+        never produces a receipt.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      responses:
+        '200':
+          description: Completion receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptEnvelope'
+        '404':
+          description: No receipt for this operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/complete:
+    post:
+      summary: Register the branch-specific completion receipt
+      description: >
+        The operation identity and branch are taken from the server-side
+        record; the request body cannot rewrite them.
+
+        `homepage` is required and must be an absolute `http`/`https` URL.
+        It must not be the panel's own login address (`server.public_base_url`).
+        The homepage handed to the operator is the configured Armorial homepage
+        — never the CB login page and never the SDK Handler control endpoint.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Receipt'
+      responses:
+        '200':
+          description: Receipt registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptEnvelope'
+        '400':
+          description: Invalid receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/settings/preview:
+    post:
+      summary: Preview the shared settings form
+      description: >
+        Resolves every editable field independently in descending priority:
+        the operator's latest explicit edit, then an explicit deployment
+        override in the root instance manifest, then the value read from the
+        service configuration, then a declared default. A field that resolves
+        to none of them is `unresolved`; only a genuinely unresolved required
+        field becomes a blocker.
+
+        The preview is side-effect free: it writes no file, starts no service,
+        creates no credential and touches no database. The returned `revision`
+        is a stable digest over the inputs and the content digest of every
+        source configuration that was read, so a changed source configuration
+        invalidates the preview.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsRequest'
+      responses:
+        '200':
+          description: Preview plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewPlanEnvelope'
+        '400':
+          description: Invalid settings request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Settings processing failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/settings/apply:
+    post:
+      summary: Apply the reviewed settings changes
+      description: >
+        The server recomputes the preview and compares it with
+        `preview_revision` before writing anything. A mismatch answers `409`
+        (`stale_preview`) and nothing is written. Blockers likewise answer
+        `409` (`settings_blocked`).
+
+        A plan with zero changes writes CB inventory only and leaves running
+        processes alone (`applied=false`, `inventory_only=true`). Otherwise
+        only the configuration files declared by the service manifest are
+        written, the target must stay inside the allowed write roots, and
+        unrelated keys and unset optional fields are preserved. The endpoint
+        never starts or stops a process, never writes a database and never
+        generates or rotates a credential; reloads and restarts are returned
+        as pending actions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsApplyRequest'
+      responses:
+        '200':
+          description: Apply result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyResultEnvelope'
+        '400':
+          description: Invalid settings request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Preview invalidated or blockers present
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Settings processing failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/selection/resolve:
+    post:
+      summary: Resolve the selected service set
+      description: >
+        Resolves the transitive closure of required dependencies from the
+        selected version of each service manifest. `hrpauth` (Armorial Core)
+        and the Armorial WebUI are checked and locked for a fresh deployment
+        and for a whole-instance restore; the response says why each locked
+        entry was added.
+
+        A service producer declares its WebUI SDK contribution in its
+        deployment manifest (`facts.webui_sdk`). When any selected service
+        declares an SDK, `ha-webui-sdkhandler` is included and locked; when
+        the last such service is removed the automatic selection is released.
+        A missing capability fact is `unknown` and blocks the apply — the
+        capability is never inferred from names or from a browser-side
+        fallback list.
+
+        An empty selection never expands to the whole catalog.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsRequest'
+      responses:
+        '200':
+          description: Resolved selection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelectionResolveEnvelope'
+        '400':
+          description: Invalid selection request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '500':
+          description: Settings processing failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/import/inspect:
+    post:
+      summary: Inspect an import source (read-only preview)
+      description: >
+        Accepts the four explicit inputs — server-side manifest path,
+        uploaded manifest, server-side archive path, uploaded archive — and
+        feeds them into one inspector. Identical content produces an identical
+        inventory regardless of the transport.
+
+        The preview is data, not action: no hook, no service start, no
+        database write and no credential generation happens here.
+
+        Server-side sources must resolve inside a configured import root
+        (`server.import_roots`); when no import root is configured, server-side
+        sources are refused with `403`. Archive traversal, absolute entries,
+        links escaping the bundle, oversized expansions, too many entries and
+        mismatched checksums are rejected, and the rejection reasons are
+        returned in `data.errors` together with the inventory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportInspectRequest'
+      responses:
+        '200':
+          description: Import inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportInventoryEnvelope'
+        '400':
+          description: Import source rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: Server-side import roots are not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/import/upload:
+    post:
+      summary: Stage an uploaded manifest or archive
+      description: >
+        `multipart/form-data` with the file field named `file`. The upload is
+        written to the private staging directory (`state.import_staging_dir`)
+        and answered with an upload ID, a content digest and the size. The
+        upload ID maps back to the staged file safely; a traversing upload ID
+        is refused.
+
+        This is the only place the preview flow writes to disk.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The manifest or archive to stage
+      responses:
+        '201':
+          description: Upload staged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportUploadEnvelope'
+        '400':
+          description: Empty upload or invalid multipart request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '413':
+          description: Upload exceeds the import size limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+components:
+  securitySchemes:
+    panelSession:
+      type: apiKey
+      in: cookie
+      name: cb_session
+      description: >
+        Panel session cookie issued by `POST /api/session/login`. The panel
+        reuses the operator's existing deployment credential for the login
+        check; the credential itself is never exposed to the browser.
+
+        When `cupbearer.token` is not configured the panel keeps its historic
+        behaviour and does not require a session; when
+        `server.loopback_session` is enabled a loopback client is trusted.
+        These endpoints are registered behind the session gate like the rest
+        of `/api/*`.
+
+  parameters:
+    OperationID:
+      name: id
+      in: path
+      required: true
+      description: Operation ID
+      schema:
+        type: string
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          const: false
+        message:
+          type: string
+        code:
+          type: string
+          description: Stable error code registered in docs/api/error-codes.md
+          enum:
+            - invalid_operation_request
+            - operation_not_found
+            - receipt_not_found
+            - invalid_receipt
+            - operation_store_failed
+            - invalid_settings_request
+            - stale_preview
+            - settings_blocked
+            - settings_failed
+            - invalid_import_request
+            - import_source_rejected
+            - import_root_not_configured
+            - import_upload_too_large
+            - import_upload_empty
+            - import_upload_failed
+        error:
+          type: string
+          description: Human-readable detail; may be absent
+        data:
+          description: Optional structured detail (blockers, revisions)
+
+    OperationCreateRequest:
+      type: object
+      required:
+        - kind
+      properties:
+        id:
+          type: string
+          description: Client-supplied ID to resume an existing operation
+        kind:
+          type: string
+          enum:
+            - baremetal
+            - import
+        mode:
+          type: string
+          enum:
+            - adopt
+            - restore
+          description: Required for kind=import
+        status:
+          type: string
+          enum:
+            - draft
+            - previewed
+            - applied
+            - failed
+            - cancelled
+        draft:
+          type: object
+          additionalProperties: true
+          description: >
+            Operation draft. Secret-bearing keys are redacted before the
+            record is persisted.
+
+    Operation:
+      type: object
+      required:
+        - id
+        - kind
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - baremetal
+            - import
+        mode:
+          type: string
+          enum:
+            - adopt
+            - restore
+        status:
+          type: string
+          enum:
+            - draft
+            - previewed
+            - applied
+            - failed
+            - cancelled
+            - completed
+        draft:
+          type: object
+          additionalProperties: true
+        preview_revision:
+          type: string
+        inventory:
+          $ref: '#/components/schemas/ImportInventory'
+        receipt:
+          $ref: '#/components/schemas/Receipt'
+        blockers:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    OperationEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Operation'
+
+    Receipt:
+      type: object
+      required:
+        - homepage
+      properties:
+        operation_id:
+          type: string
+        kind:
+          type: string
+        mode:
+          type: string
+        versions:
+          type: object
+          additionalProperties:
+            type: string
+        service_ids:
+          type: array
+          items:
+            type: string
+        sdk_build_revision:
+          type: string
+        data_verified:
+          type: array
+          items:
+            type: string
+        public_url:
+          type: string
+        hosting_owner:
+          type: string
+          enum:
+            - none
+            - caddy
+            - external
+            - panel
+        homepage:
+          type: string
+          description: >
+            The Armorial homepage handed to the operator. Never the CB login
+            page and never the SDK Handler control endpoint.
+        files_ready_for_handoff:
+          type: boolean
+          description: >
+            External hosting only — the files are ready for the operator to
+            hand over.
+        homepage_verified:
+          type: boolean
+          description: External hosting only — the homepage was actually verified
+        degraded:
+          type: array
+          items:
+            type: string
+        completed_at:
+          type: string
+          format: date-time
+
+    ReceiptEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Receipt'
+
+    FieldSource:
+      type: string
+      enum:
+        - operator_edit
+        - manifest_override
+        - service_config
+        - declared_default
+        - unresolved
+      description: >
+        Resolution source of one editable field, in descending priority.
+
+    HostingOwner:
+      type: string
+      enum:
+        - none
+        - caddy
+        - external
+        - panel
+
+    SDKCapability:
+      type: string
+      enum:
+        - unknown
+        - declared
+        - sdk_free
+      description: >
+        `unknown` means the service manifest carries no capability fact and the
+        capability must be resolved before applying that service.
+
+    ResolvedField:
+      type: object
+      required:
+        - path
+        - label
+        - secret
+        - source
+      properties:
+        path:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+          description: Effective value; masked for secret fields
+        old_value:
+          type: string
+          description: Always absent for secret fields
+        secret:
+          type: boolean
+        source:
+          $ref: '#/components/schemas/FieldSource'
+        origin:
+          type: string
+          description: Where the value was read from
+        overridable:
+          type: boolean
+
+    PlanFileChange:
+      type: object
+      required:
+        - path
+        - field
+      properties:
+        path:
+          type: string
+        field:
+          type: string
+        old_value:
+          type: string
+        new_value:
+          type: string
+        secret:
+          type: boolean
+        rotation:
+          type: boolean
+        affected_clients:
+          type: array
+          items:
+            type: string
+
+    Listener:
+      type: object
+      required:
+        - name
+        - port
+        - hosting_owner
+      properties:
+        name:
+          type: string
+        port:
+          type: integer
+        bind:
+          type: string
+        public_hostname:
+          type: string
+        hosting_owner:
+          $ref: '#/components/schemas/HostingOwner'
+        static:
+          type: boolean
+        document_root:
+          type: string
+
+    ServiceSelection:
+      type: object
+      required:
+        - project
+        - required
+        - locked
+        - sdk_capability
+      properties:
+        project:
+          type: string
+        version:
+          type: string
+        required:
+          type: boolean
+        locked:
+          type: boolean
+        lock_reason:
+          type: string
+        sdk:
+          type: string
+        sdk_capability:
+          $ref: '#/components/schemas/SDKCapability'
+        digest:
+          type: string
+        depends_on:
+          type: array
+          items:
+            type: string
+        listeners:
+          type: array
+          items:
+            $ref: '#/components/schemas/Listener'
+        data_dirs:
+          type: array
+          items:
+            type: string
+        external:
+          type: boolean
+        external_requirement:
+          type: string
+
+    PreviewPlan:
+      type: object
+      required:
+        - revision
+      properties:
+        revision:
+          type: string
+          description: >
+            Stable digest over the inputs and the content digest of every
+            source configuration read. Apply compares against it.
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResolvedField'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanFileChange'
+        consumers:
+          type: array
+          items:
+            type: string
+        reloads:
+          type: array
+          items:
+            type: string
+        blockers:
+          type: array
+          items:
+            type: string
+        selections:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceSelection'
+
+    PreviewPlanEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/PreviewPlan'
+
+    ApplyResult:
+      type: object
+      required:
+        - applied
+        - inventory_only
+      properties:
+        operation_id:
+          type: string
+        applied:
+          type: boolean
+        written_files:
+          type: array
+          items:
+            type: string
+        inventory_only:
+          type: boolean
+          description: True when the plan had zero changes
+        pending_actions:
+          type: array
+          items:
+            type: string
+
+    ApplyResultEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ApplyResult'
+
+    SettingsRequest:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum:
+            - adopt
+            - restore
+            - baremetal
+          description: >
+            The first-run branch: adoption of a running installation, restore
+            of a backup, or a fresh bare-metal deployment.
+        root_manifest_path:
+          type: string
+        source_root:
+          type: string
+        selected_projects:
+          type: array
+          items:
+            type: string
+        edits:
+          type: object
+          additionalProperties: true
+          description: >
+            Operator edits. Both the grouped shape
+            `{"<project>": {"<field>": "<value>"}}` and the flat shape
+            `{"<project>.<field>": "<value>"}` are accepted; the grouped shape
+            wins when both are present.
+
+    SettingsApplyRequest:
+      allOf:
+        - $ref: '#/components/schemas/SettingsRequest'
+        - type: object
+          required:
+            - preview_revision
+          properties:
+            preview_revision:
+              type: string
+              description: Revision returned by POST /api/settings/preview
+
+    SelectionResolveEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - selections
+            - blockers
+          properties:
+            selections:
+              type: array
+              items:
+                $ref: '#/components/schemas/ServiceSelection'
+            blockers:
+              type: array
+              items:
+                type: string
+
+    ImportSource:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - server_manifest_path
+            - server_archive_path
+            - uploaded_manifest
+            - uploaded_archive
+        path:
+          type: string
+          description: Server-side source path; must resolve inside an import root
+        upload_id:
+          type: string
+          description: Uploaded source; returned by POST /api/import/upload
+
+    ImportInspectRequest:
+      type: object
+      required:
+        - source
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+
+    ImportService:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
+        project:
+          type: string
+        version:
+          type: string
+        depends_on:
+          type: array
+          items:
+            type: string
+        listeners:
+          type: array
+          items:
+            $ref: '#/components/schemas/Listener'
+        data_dirs:
+          type: array
+          items:
+            type: string
+        sdk_capability:
+          $ref: '#/components/schemas/SDKCapability'
+        sdk:
+          type: string
+        manifest_path:
+          type: string
+        config_path:
+          type: string
+        hosting:
+          $ref: '#/components/schemas/HostingOwner'
+        install_dir:
+          type: string
+        public_url:
+          type: string
+
+    ImportBackup:
+      type: object
+      required:
+        - service
+        - path
+      properties:
+        service:
+          type: string
+        path:
+          type: string
+        database:
+          type: string
+          description: >
+            Target database as declared by the manifest. Never inferred from
+            the dump filename.
+
+    ImportInventory:
+      type: object
+      required:
+        - source_kind
+        - digest
+        - services
+        - backups
+      properties:
+        source_kind:
+          type: string
+        digest:
+          type: string
+          description: Content digest — identical content yields an identical digest
+        manifest_version:
+          type: integer
+        kind:
+          type: string
+        supervisor:
+          type: string
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportService'
+        backups:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportBackup'
+        missing:
+          type: array
+          items:
+            type: string
+        unsupported:
+          type: array
+          items:
+            type: string
+        required_credentials:
+          type: array
+          items:
+            type: string
+        errors:
+          type: array
+          items:
+            type: string
+          description: Rejection reasons; non-empty means the source is refused
+
+    ImportInventoryEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/ImportInventory'
+
+    ImportUploadEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - upload_id
+            - digest
+            - size
+          properties:
+            upload_id:
+              type: string
+            digest:
+              type: string
+            size:
+              type: integer
+              format: int64

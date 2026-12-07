@@ -71,6 +71,7 @@ During the transition period, some success fields will be mirrored at the top le
 - `openapi/ha-cupbearer.yaml`: HA-Cupbearer delivery + orchestration surface
 - `openapi/grail.yaml`: Grail artifact distribution upstream (origin + tiered pull-only mirrors). Not an Armorial business API: raw-byte and metadata endpoints do not follow the unified business response format
 - `openapi/webui-sdkhandler.yaml`: HA-WebUI-SDKHandler build/maintenance surface
+- `openapi/cupbearer-webui.yaml`: Cupbearer-WebUI ops panel — Armorial first-run surface (operation ledger, shared settings form, service selection, four-source import inspector). Not an Armorial business API: it uses the panel envelope `{"success", "message", "data"}` instead of the unified business format.
 - `openapi/avalon-plugin-v1.yaml`: Avalon out-of-process plugin contract (manifest + events)
 - `openapi/cascade-plugin-v1.yaml`: Cascade out-of-process plugin contract (manifest + events; isomorphic to the Avalon one, `cascade-plugin/v1` namespace, `X-Cascade-*` signature headers)
 - `error-codes.md`: Unified error code registry
