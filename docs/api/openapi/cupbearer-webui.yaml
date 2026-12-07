@@ -259,6 +259,169 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/operations/{id}/ledger:
+    get:
+      summary: Read the execution checkpoint ledger
+      description: >
+        Per-resource checkpoints (resource / action / status / time /
+        result) for one first-run operation. The ledger is server-side
+        state: a different browser opening the same run sees the same
+        checkpoints. The panel never executes steps itself.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      responses:
+        '200':
+          description: Ledger
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/ledger/steps:
+    post:
+      summary: Record or update one resource checkpoint
+      description: >
+        Idempotent upsert keyed by the step name: replaying a checkpoint
+        updates it instead of appending a duplicate. A failed step flips
+        the operation status to failed.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LedgerStepInput'
+      responses:
+        '200':
+          description: Checkpoint recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEnvelope'
+        '400':
+          description: Invalid ledger request (invalid_ledger_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/ledger/retry:
+    post:
+      summary: Retry a failed step under the same operation
+      description: >
+        Resume semantics: retrying reuses the same operation ID, leaves
+        completed steps (e.g. a restored database) and the recorded
+        rollback points untouched, and marks the step as running with
+        staged credentials. The credential plaintext never enters the
+        ledger. Only failed steps are retryable (HTTP 409 otherwise).
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - step
+              properties:
+                step:
+                  type: string
+      responses:
+        '200':
+          description: Step moved to retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEnvelope'
+        '400':
+          description: Invalid ledger request (invalid_ledger_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation or step not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Only failed steps can be retried (invalid_ledger_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/ledger/rollback:
+    post:
+      summary: Record a pre-replacement rollback point
+      description: >
+        The backup itself lives on the Cupbearer side; the panel records
+        the reference, the affected target and its recovery state.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackPointInput'
+      responses:
+        '200':
+          description: Rollback point recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEnvelope'
+        '400':
+          description: Invalid ledger request (invalid_ledger_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/rollback-points:
+    get:
+      summary: View rollback points
+      description: >
+        Affected targets and recovery states (available / restored /
+        discarded) recorded for this operation.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      responses:
+        '200':
+          description: Rollback points
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollbackPointsEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /api/settings/preview:
     post:
       summary: Preview the shared settings form
@@ -638,6 +801,16 @@ components:
               type: array
               items:
                 type: string
+        run_steps:
+          type: array
+          description: Execution checkpoint ledger (server-side, consistent across browsers)
+          items:
+            $ref: '#/components/schemas/OperationRunStep'
+        rollback_points:
+          type: array
+          description: Pre-replacement rollback point references recorded for this operation
+          items:
+            $ref: '#/components/schemas/RollbackPoint'
         blockers:
           type: array
           items:
@@ -1079,7 +1252,190 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/CompleteDraftResult
+          $ref: '#/components/schemas/CompleteDraftResult'
+
+    OperationRunStep:
+      type: object
+      required:
+        - name
+        - resource
+        - action
+        - status
+      properties:
+        name:
+          type: string
+          description: Step key (unique per operation; re-recording upserts)
+        resource:
+          type: string
+        action:
+          type: string
+        status:
+          type: string
+          enum:
+            - waiting_operator
+            - running
+            - completed
+            - failed
+            - recovered
+        result:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        rollback_point_ref:
+          type: string
+        staged_credential:
+          type: boolean
+          description: The step resumed with a staged credential (plaintext never ledgered)
+
+    RollbackPoint:
+      type: object
+      required:
+        - id
+        - target
+        - kind
+        - created_at
+      properties:
+        id:
+          type: string
+        target:
+          type: string
+          description: Affected target of the replacement (database / directory / service)
+        kind:
+          type: string
+          enum:
+            - database
+            - directory
+            - service
+        backup_identity:
+          type: string
+          description: Reference to the Cupbearer-side backup identity
+        created_at:
+          type: string
+          format: date-time
+        recovery_state:
+          type: string
+          enum:
+            - available
+            - restored
+            - discarded
+
+    LedgerData:
+      type: object
+      required:
+        - operation_id
+        - run_steps
+        - rollback_points
+      properties:
+        operation_id:
+          type: string
+        operation_status:
+          type: string
+        run_steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/OperationRunStep'
+        rollback_points:
+          type: array
+          items:
+            $ref: '#/components/schemas/RollbackPoint'
+
+    LedgerStepInput:
+      type: object
+      required:
+        - name
+        - resource
+        - action
+        - status
+      properties:
+        name:
+          type: string
+        resource:
+          type: string
+        action:
+          type: string
+        status:
+          type: string
+          enum:
+            - waiting_operator
+            - running
+            - completed
+            - failed
+            - recovered
+        result:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        rollback_point_ref:
+          type: string
+        staged_credential:
+          type: boolean
+
+    RollbackPointInput:
+      type: object
+      required:
+        - target
+        - kind
+      properties:
+        id:
+          type: string
+          description: Optional; auto-generated when omitted
+        target:
+          type: string
+        kind:
+          type: string
+          enum:
+            - database
+            - directory
+            - service
+        backup_identity:
+          type: string
+        recovery_state:
+          type: string
+          enum:
+            - available
+            - restored
+            - discarded
+
+    LedgerEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/LedgerData'
+
+    RollbackPointsEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            rollback_points:
+              type: array
+              items:
+                $ref: '#/components/schemas/RollbackPoint'
 
     ApplyResultEnvelope:
       type: object
