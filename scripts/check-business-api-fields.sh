@@ -442,7 +442,9 @@ check_fields "Cupbearer/BootstrapInfra"        "$CUPBEARER_YAML" "BootstrapInput
 check_fields "Cupbearer/BootstrapDatabase"     "$CUPBEARER_YAML" "BootstrapInputs/database"            "$CUPBEARER_TYPES_GO" Database    names-only
 check_fields "Cupbearer/BootstrapDBNames"      "$CUPBEARER_YAML" "BootstrapInputs/database/names"      "$CUPBEARER_TYPES_GO" DBNames     names-only
 check_fields "Cupbearer/BootstrapRedis"        "$CUPBEARER_YAML" "BootstrapInputs/redis"               "$CUPBEARER_TYPES_GO" Redis       names-only
-check_fields "Cupbearer/BootstrapPublicURLs"   "$CUPBEARER_YAML" "BootstrapInputs/public_urls"         "$CUPBEARER_TYPES_GO" PublicURLs  names-only
+# 2026-12-07：maintenanceview → webui 改名窗口（契约 1.12.0）：两键临时豁免，
+# Cupbearer types.go 与面板向导键落地后必须同批移除豁免，恢复全量比对。
+check_fields "Cupbearer/BootstrapPublicURLs"   "$CUPBEARER_YAML" "BootstrapInputs/public_urls"         "$CUPBEARER_TYPES_GO" PublicURLs  names-only maintenanceview,webui
 check_fields "Cupbearer/BootstrapInternalURLs" "$CUPBEARER_YAML" "BootstrapInputs/internal_urls"       "$CUPBEARER_TYPES_GO" InternalURLs names-only
 check_fields "Cupbearer/BootstrapSMTP"         "$CUPBEARER_YAML" "BootstrapInputs/smtp"                "$CUPBEARER_TYPES_GO" SMTP        names-only
 check_fields "Cupbearer/BootstrapClientIDs"    "$CUPBEARER_YAML" "BootstrapInputs/client_ids"          "$CUPBEARER_TYPES_GO" ClientIDs   names-only

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.11.0
+  version: 1.12.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -38,12 +38,12 @@ info:
     runs are idempotent: existing values/files/databases are preserved, drift
     only warns, and re-running is the resume mechanism (per-step records).
 
-    The Cupbearer supervises one MaintenanceView instance
-    (`GET /api/v1/deploy/maintenance-view`): it reuses an already-running
+    The Cupbearer supervises one Cupbearer-WebUI instance
+    (`GET /api/v1/deploy/webui`): it reuses an already-running
     instance or starts and supervises a child process with auto-derived
     configuration (cupbearer address, port, deploy token held server-side).
     Semantics are normative in HA-Cupbearer
-    `knowledge/0015-first-run-bootstrap-and-mv-autostart.md`.
+    `knowledge/0016-first-run-bootstrap-mv-autostart-infra.md`.
 
     Orchestration semantics (version dirs + `current` symlink, dependency
     ordering, idempotent re-runs as resume, failure isolation, one-click
@@ -847,11 +847,11 @@ paths:
         '404':
           description: Run not found
 
-  /api/v1/deploy/maintenance-view:
+  /api/v1/deploy/webui:
     get:
-      summary: Supervised MaintenanceView status
+      summary: Supervised Cupbearer-WebUI status
       description: >
-        Read-only status of the MaintenanceView instance the Cupbearer
+        Read-only status of the Cupbearer-WebUI instance the Cupbearer
         supervises: mode (`managed` child process, `reused` already-running
         instance, `disabled`, or `unavailable` with the reason), listen
         address, pid, health, and the binary path in use. The Cupbearer
@@ -859,10 +859,12 @@ paths:
         never starts a second one; otherwise it starts the binary with
         auto-derived configuration (cupbearer address, port, deploy token
         held server-side, loopback session trust) and supervises it
-        (bounded restarts, graceful stop on shutdown). No auth.
+        (bounded restarts, graceful stop on shutdown). Requires
+        X-Deploy-Token (fail-closed). Renamed from
+        /api/v1/deploy/maintenance-view in contract 1.12.0.
       responses:
         '200':
-          description: MaintenanceView supervision status
+          description: Cupbearer-WebUI supervision status
 
 components:
   schemas:
@@ -1119,7 +1121,7 @@ components:
             ygg: { type: string }
             haskinproxy: { type: string }
             winnerproxy: { type: string }
-            maintenanceview: { type: string }
+            webui: { type: string, description: Public HTTPS URL of Cupbearer-WebUI (renamed from maintenanceview in contract 1.12.0) }
         internal_urls:
           type: object
           description: >
