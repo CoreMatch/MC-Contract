@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MatchCoreArena Business API
-  version: 1.14.0
+  version: 1.15.0
   description: >
     Unified specification for MatchCoreArena server business interfaces.
     Authentication via HRPAuth OAuth2 Authorization Code + PKCE.
@@ -760,7 +760,9 @@ paths:
         constraint). Re-reporting the same `game_id` with an identical
         normalized payload replays the existing record with `200` and does
         NOT settle again; the same `game_id` with a different payload
-        answers `409 mca_game_id_conflict`.
+        answers `409 mca_game_id_conflict`. A managed BedWars group that
+        cannot settle in its current lifecycle state answers
+        `409 mca_bedwars_room_inactive`.
 
         Identity: participant Minecraft UUIDs are resolved to HRPAuth UIDs
         through the ops-level service endpoint `GET /services/users/{uuid}`
@@ -1419,6 +1421,135 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
   # ─── Observability ─────────────────────────────────────────────────────
+  /api/matchmaking/rejoin/{groupId}:
+    get:
+      summary: Resolve the signed-in player's current BedWars launch assignment
+      description: >
+        Requires a player bearer token. The group must still be joinable by
+        the caller when the request is processed. The profile UUID uses the
+        identity recognized by Arena's existing Armorial UUID lookup.
+      tags: [Matchmaking]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: Active launch assignment including the verified profile UUID
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/BedWarsLaunchAssignment'
+                          - type: object
+                            required: [profile_uuid]
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+
+  /api/matchmaking/rooms/{server}:
+    get:
+      summary: Read reserved BedWars rooms on a game server
+      description: Requires OPS credentials with the target server room scope. The server name matches the Arena room inventory.
+      tags: [Matchmaking]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: server
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Room reservations including terminal rooms awaiting reset
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/BedWarsRoomState' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /api/matchmaking/rooms/{server}/events:
+    post:
+      summary: Apply a BedWars room lifecycle event
+      description: >
+        Requires OPS credentials with the bedwars:room:<server> scope. Events target a server, a room and a group.
+        The server applies the event only at the supplied revision and returns
+        current state for duplicates or superseded revisions. Presence is a
+        complete snapshot of the active participant and reconnectable UUIDs
+        for the room. The BedWars plugin derives it from the live game on its
+        main thread. A waiting group has five minutes to confirm every member.
+      tags: [Matchmaking]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: server
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group_id, room, event_id, revision, action]
+              properties:
+                group_id: { type: integer, format: int64, minimum: 1 }
+                room: { type: string, minLength: 1, maxLength: 50 }
+                event_id: { type: string, format: uuid }
+                revision: { type: integer, format: int64, minimum: 0 }
+                action:
+                  type: string
+                  enum: [presence, start, started, reset, recovery]
+                  description: >
+                    presence replaces the occupancy snapshot. start requests
+                    permission to start with the full roster. started confirms
+                    actual game start. reset confirms physical room readiness.
+                    recovery cancels a lost starting or running game.
+                present:
+                  type: array
+                  maxItems: 128
+                  items: { type: string }
+                reconnectable:
+                  type: array
+                  maxItems: 128
+                  items: { type: string }
+                attendance_interrupted:
+                  type: boolean
+                  description: A roster seat was vacated since the preceding accepted snapshot.
+      responses:
+        '200':
+          description: Current room state
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BedWarsRoomState' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
   /api/metrics:
     get:
       summary: Operational metrics snapshot (OPS only)
@@ -2286,6 +2417,15 @@ components:
       type: object
       required: [in_queue, recent_groups, queue_stats]
       properties:
+        bedwars_rooms:
+          type: boolean
+          description: Present and true when managed BedWars rooms are enabled.
+        bedwars_group_id:
+          type: integer
+          format: int64
+          description: Current room-backed group until completed or cancelled.
+        active_assignment:
+          $ref: '#/components/schemas/BedWarsLaunchAssignment'
         in_queue:
           type: boolean
         queue_entry:
@@ -2377,6 +2517,44 @@ components:
           format: int64
           description: Party id when the member queued as part of a party (omitted for solo)
 
+    BedWarsLaunchAssignment:
+      type: object
+      required: [group_id, match_type, public_join_target, game_version, expires_at]
+      properties:
+        group_id: { type: integer, format: int64, minimum: 1 }
+        match_type: { type: string }
+        profile_uuid:
+          type: string
+          description: Caller identity returned by the dedicated rejoin verification endpoint.
+        public_join_target:
+          type: object
+          description: Player-reachable Velocity proxy, used by Samuel Client.
+          required: [host, port]
+          properties:
+            host: { type: string }
+            port: { type: integer, minimum: 1, maximum: 65535 }
+        game_version: { type: string }
+        expires_at: { type: string, format: date-time }
+
+    BedWarsRoomState:
+      type: object
+      required: [group_id, room, state, ready, revision, roster_size, reset_confirmed, requires_template]
+      properties:
+        group_id: { type: integer, format: int64, minimum: 1 }
+        room: { type: string }
+        state:
+          type: string
+          enum: [waiting, starting, running, cancelled, finished]
+        ready:
+          type: boolean
+          description: The full roster satisfied the start gate during the join window.
+        revision: { type: integer, format: int64, minimum: 0 }
+        roster_size: { type: integer, minimum: 1 }
+        reset_confirmed: { type: boolean }
+        requires_template:
+          type: boolean
+          description: A lost game requires recovery from a clean world template before reset confirmation.
+
     MatchAssignment:
       type: object
       required: [assigned]
@@ -2395,6 +2573,17 @@ components:
         room cannot be served answers `assigned: false` with
         `reason: no_room_available`.
       properties:
+        server:
+          type: string
+          description: Target inventory sub-server for a managed BedWars assignment.
+        room_state:
+          type: string
+          enum: [waiting, starting, running]
+          description: Admission phase for a managed BedWars assignment.
+        roster_size:
+          type: integer
+          minimum: 1
+          description: Number of seats in the assigned managed BedWars group.
         assigned:
           type: boolean
           description: Whether the player currently holds a valid assignment
