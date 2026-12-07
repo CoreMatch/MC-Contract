@@ -16,7 +16,7 @@ scripts, and the anchor-convention entry below.
 | HASkinProxy | `HASkinProxy/knowledge/` |
 | WinnerProxy | `WinnerProxy/knowledge/` (incl. `archive/`) |
 | Cupbearer (repo `CoreMatch/Cupbearer`, Go module `HA-Cupbearer`) | `Cupbearer/knowledge/` |
-| Cupbearer-WebUI (repo `CoreMatch/Cupbearer-WebUI`, Go module `HA-Services-MaintenanceView`) | `Cupbearer-WebUI/knowledge/` |
+| Cupbearer-WebUI (repo `CoreMatch/Cupbearer-WebUI`, Go module `Cupbearer-WebUI`) | `Cupbearer-WebUI/knowledge/` |
 | HA-WebUI-SDKHandler | `HA-WebUI-SDKHandler/knowledge/` |
 | MatchCoreArena-Server | `MatchCoreArena-Server/knowledge/` |
 | Avalon | `Avalon/knowledge/` (game-engine ADRs, migrated 2026-11-07) |
