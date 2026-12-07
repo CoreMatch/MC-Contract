@@ -161,6 +161,9 @@ The following error codes are the stable registry for current Armorial business 
 | `stale_preview` | Cupbearer-WebUI shared settings form: the submitted `preview_revision` no longer matches the recomputed plan — the source configuration or the input changed, so the preview is invalidated and nothing was written (HTTP 409) |
 | `settings_blocked` | Cupbearer-WebUI shared settings form: the plan still carries blockers, so nothing was applied (HTTP 409). The blocker list is in `data.blockers`. |
 | `settings_failed` | Cupbearer-WebUI shared settings form: the request could not be processed (HTTP 500) |
+| `complete_draft_conflict` | Cupbearer-WebUI adoption gaps: a complete-the-deployment draft was requested for an operation that is not an adopt branch, or has no server-recorded gaps (HTTP 409) |
+| `invalid_verification_request` | Cupbearer-WebUI static-site handoff: the homepage-verification request is invalid, or the receipt has no homepage and none was supplied (HTTP 400) |
+| `homepage_fetch_failed` | Cupbearer-WebUI static-site handoff: the public homepage probe could not be completed — recorded as a pending verification outcome, not a transport error (HTTP 200 with `homepage_verified=false`) |
 | `invalid_import_request` | Cupbearer-WebUI import inspector: the inspect request body is invalid, or the upload is not a multipart request with a `file` field, or the staged upload is empty (HTTP 400) |
 | `import_source_rejected` | Cupbearer-WebUI import inspector: the import source was refused — outside the configured import roots, archive traversal, absolute or escaping entries, oversized expansion, too many entries, a mismatched checksum, a missing developer manifest, or duplicate resolved projects (HTTP 400). The reasons are listed in `data.errors`. |
 | `import_root_not_configured` | Cupbearer-WebUI import inspector: a server-side import source was requested but `server.import_roots` is not configured (HTTP 403) |

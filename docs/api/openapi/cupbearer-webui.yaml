@@ -161,6 +161,104 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/operations/{id}/complete-draft:
+    post:
+      summary: Derive the scoped "complete the deployment" draft
+      description: >
+        Adoption gaps only. Derives an independent draft operation
+        (`kind=import`, `mode=adopt`, `draft.purpose=complete_deployment`)
+        preselected with the missing component(s) and their required
+        dependency closure. The missing projects default to the
+        server-recorded adoption gaps of the source operation. When the
+        component is still absent from the catalog it is listed verbatim in
+        `still_missing` (waiting for the upstream artifact); nothing is
+        synthesized.
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                missing_projects:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Draft operation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompleteDraftEnvelope'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: Not an adopt operation, or no recorded gaps (complete_draft_conflict)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /api/operations/{id}/verify-homepage:
+    post:
+      summary: Re-verify the public homepage (read-only probe)
+      description: >
+        Static-site handoff states. Performs only a public-site GET against
+        the configured homepage; it never installs, publishes, or reloads
+        anything. Verification passes only on positive evidence: the expected
+        frontend revision in the body, or a fetchable asset path. A panel
+        welcome page returning HTTP 200 (including the panel's own login
+        address) leaves verification pending. Both results carry independent
+        timestamps: `files_published_at` (static files published) and
+        `homepage_checked_at` / `homepage_verified_at` (pending / verified).
+      parameters:
+        - $ref: '#/components/parameters/OperationID'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                homepage:
+                  type: string
+                expected_revision:
+                  type: string
+                asset_path:
+                  type: string
+      responses:
+        '200':
+          description: Verification outcome recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomepageVerificationEnvelope'
+        '400':
+          description: Invalid verification request (invalid_verification_request)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: Operation or receipt not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /api/settings/preview:
     post:
       summary: Preview the shared settings form
@@ -521,6 +619,25 @@ components:
           $ref: '#/components/schemas/ImportInventory'
         receipt:
           $ref: '#/components/schemas/Receipt'
+        adoption_gaps:
+          type: array
+          description: Gaps recorded by the last apply (merged into the receipt on complete)
+          items:
+            $ref: '#/components/schemas/MissingComponent'
+        settings:
+          type: object
+          description: Non-sensitive manifest context of the last preview/apply (reused by the complete-the-deployment draft)
+          properties:
+            mode:
+              type: string
+            root_manifest_path:
+              type: string
+            source_root:
+              type: string
+            selected_projects:
+              type: array
+              items:
+                type: string
         blockers:
           type: array
           items:
@@ -590,6 +707,34 @@ components:
           description: >
             External hosting only — the files are ready for the operator to
             hand over.
+        published_root:
+          type: string
+          description: Published static root (copy-web-root action)
+        published_revision:
+          type: string
+          description: Published frontend revision / build identifier
+        files_published_at:
+          type: string
+          format: date-time
+          description: Independent timestamp — static files published
+        homepage_checked_at:
+          type: string
+          format: date-time
+          description: Independent timestamp — last homepage check (failure included)
+        homepage_verified_at:
+          type: string
+          format: date-time
+          description: Independent timestamp — homepage verified (zero when pending)
+        homepage_verify_note:
+          type: string
+          description: Outcome or failure reason of the last homepage check
+        missing_components:
+          type: array
+          description: >
+            Adoption gaps recorded by the server ("taken over · SDK handler
+            missing" receipts). The client cannot forge or drop these.
+          items:
+            $ref: '#/components/schemas/MissingComponent'
         homepage_verified:
           type: boolean
           description: External hosting only — the homepage was actually verified
@@ -788,10 +933,28 @@ components:
           type: array
           items:
             type: string
+        adoption_gaps:
+          type: array
+          description: >
+            Adoption-branch gaps: applying registers the observed installation
+            and lists the missing component(s) instead of blocking.
+          items:
+            $ref: '#/components/schemas/MissingComponent'
         selections:
           type: array
           items:
             $ref: '#/components/schemas/ServiceSelection'
+
+    MissingComponent:
+      type: object
+      required:
+        - project
+        - reason
+      properties:
+        project:
+          type: string
+        reason:
+          type: string
 
     PreviewPlanEnvelope:
       type: object
@@ -828,6 +991,95 @@ components:
           type: array
           items:
             type: string
+        adoption_gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/MissingComponent'
+
+    HomepageVerification:
+      type: object
+      required:
+        - homepage_verified
+        - homepage_checked_at
+        - homepage_verify_note
+      properties:
+        homepage_verified:
+          type: boolean
+        homepage_checked_at:
+          type: string
+          format: date-time
+        homepage_verified_at:
+          type: string
+          format: date-time
+        homepage_verify_note:
+          type: string
+        files_ready_for_handoff:
+          type: boolean
+        files_published_at:
+          type: string
+          format: date-time
+        published_root:
+          type: string
+        published_revision:
+          type: string
+
+    HomepageVerificationEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/HomepageVerification'
+
+    CompleteDraftResult:
+      type: object
+      required:
+        - operation
+        - projects
+      properties:
+        operation:
+          $ref: '#/components/schemas/Operation'
+        projects:
+          type: array
+          items:
+            type: string
+        added:
+          type: array
+          items:
+            type: string
+        still_missing:
+          type: array
+          description: Components still absent from the catalog (upstream artifact pending)
+          items:
+            type: string
+        selections:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceSelection'
+        blockers:
+          type: array
+          items:
+            type: string
+
+    CompleteDraftEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/CompleteDraftResult
 
     ApplyResultEnvelope:
       type: object
