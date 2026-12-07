@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cupbearer instance import manifest v1",
+  "description": "Operator inputs for an import draft. Resolve each service identity, release facts, declared configuration and SDK capability from deploy-manifest.yaml in its source directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_version", "kind", "services"],
+  "properties": {
+    "manifest_version": { "const": 1 },
+    "kind": { "const": "instance" },
+    "supervisor": { "enum": ["tinyvisor", "aapanel"] },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/service" }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "allOf": [{ "$ref": "#/$defs/text" }],
+          "description": "Source service directory containing deploy-manifest.yaml. Archive paths resolve inside the bundle. On the CB host, relative paths resolve against the instance manifest directory."
+        },
+        "install_dir": {
+          "allOf": [{ "$ref": "#/$defs/text" }],
+          "description": "Absolute deployment destination on the target host.",
+          "pattern": "^/"
+        },
+        "ports": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/text" },
+          "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "description": "Listener name from the developer manifest mapped to a port on the target."
+        },
+        "public_url": { "type": "string", "pattern": "^https?://", "format": "uri" },
+        "hosting": { "enum": ["caddy", "external"] },
+        "credentials": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/text" },
+          "additionalProperties": { "$ref": "#/$defs/text" },
+          "description": "Service config binding names mapped to credential references resolved by the setup wizard."
+        },
+        "mysql": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "database"],
+            "properties": {
+              "path": {
+                "allOf": [{ "$ref": "#/$defs/text" }],
+                "description": "Logical dump location relative to the instance manifest, including when declared under a service."
+              },
+              "database": { "$ref": "#/$defs/text" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
