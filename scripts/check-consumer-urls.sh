@@ -455,13 +455,8 @@ ha_mv_urls="$(gawk '
   }
 ' "$HA_MAINTVIEW_DIR/internal/cupbearer/client.go" | sort -u)"
 [[ -n "$ha_mv_urls" ]] || fail "Cupbearer-WebUI: extracted 0 Cupbearer URLs — refusing to pass silently"
-# 2026-12-07：maintenance-view → webui 改名窗口（契约 1.12.0）：面板客户端
-# 尚未落地新路由前，旧路径临时放行；面板改名落地后必须同批连根移除。
-cat > "$tmpdir/cupbearer-rename-legacy-paths.txt" <<'EOF'
-/api/v1/deploy/maintenance-view
-EOF
 while IFS= read -r path; do
-  check_url "Cupbearer-WebUI" "-" "$path" "$tmpdir/cupbearer-paths.txt" "$tmpdir/cupbearer-rename-legacy-paths.txt"
+  check_url "Cupbearer-WebUI" "-" "$path" "$tmpdir/cupbearer-paths.txt"
 done <<<"$ha_mv_urls"
 
 # --- 13. Grail CLI + mirror client (Go -> Grail node surface) ---
