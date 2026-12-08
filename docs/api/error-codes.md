@@ -176,6 +176,11 @@ The following error codes are the stable registry for current Armorial business 
 | `import_upload_too_large` | Cupbearer-WebUI import inspector: the uploaded file exceeds `server.import_max_bytes` (HTTP 413) |
 | `import_upload_empty` | Cupbearer-WebUI import inspector: the uploaded file is empty (HTTP 400) |
 | `import_upload_failed` | Cupbearer-WebUI import inspector: the upload could not be written to the private staging directory (HTTP 400) |
+| `invalid_bootstrap_request` | Cupbearer-WebUI bootstrap wizard: the request body could not be read, or the submitted inputs are not valid JSON (HTTP 400) |
+| `cupbearer_unreachable` | Cupbearer-WebUI orchestration proxy: the upstream HA-Cupbearer service is unreachable (transport failure, HTTP 502) |
+| `deploy_token_missing` | Cupbearer-WebUI orchestration proxy: `cupbearer.token` is not configured on this instance, so the mutation was refused (HTTP 503) |
+| `unsupported_deploy_target` | Cupbearer-WebUI orchestration proxy: the capability gate rejected the requested action or target version against the Cupbearer manifest (HTTP 409). Per-project reasons are listed in `data.rejections` |
+| `setup_state_failed` | Cupbearer-WebUI setup status: the first-run state could not be read or saved (HTTP 500) |
 
 Cascade note: the backend-facing `/v1` surface is governed by
 `docs/dev/Cascade/Cascade-Backend-v1.md`, whose stable `UPPER_SNAKE` error
