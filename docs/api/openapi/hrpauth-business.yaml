@@ -8,8 +8,12 @@ info:
 
     1.4.0 adds database-backed service-client issuance, explicit scope changes
     and independently revocable credentials. Core configuration retains only
-    the built-in Super Client secret as an OAuth client secret. Existing rows
-    remain usable after the startup seed is removed.
+    the built-in Super Client secret as an OAuth client secret. Core config
+    version 16 removes the old seed list. Existing database rows remain
+    usable. Once legacy registration is disabled, Core converts existing
+    dedicated credentials to digests without changing their values.
+    Credential and token routes are served directly by Core and are excluded
+    from service relay and orchestration.
 
     Service deployments should inject dedicated credentials. A service given
     Super Client credentials may request its own client ID and exact runtime
