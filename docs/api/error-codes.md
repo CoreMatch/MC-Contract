@@ -6,6 +6,10 @@ The following error codes are the stable registry for current Armorial business 
 |---|---|
 | `invalid_json_body` | JSON request body cannot be parsed |
 | `invalid_request` | General parameter error |
+| `distribution_disabled` | This Cupbearer instance has no enabled distribution node |
+| `distribution_origin_required` | Distribution version maintenance requires the top-level origin |
+| `distribution_version_not_found` | The requested version or version state does not exist on this distribution node |
+| `distribution_version_referenced` | A release references this artifact version and prevents scheduling its removal |
 | `invalid_email` | Invalid email format or email parameter |
 | `invalid_credentials` | Invalid login credentials |
 | `invalid_auth_type_or_token` | Legacy invalid combination of `auth_type` and token |

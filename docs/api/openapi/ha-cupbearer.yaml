@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.14.0
+  version: 1.15.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -231,6 +231,58 @@ paths:
         '404':
           description: Artifact not found
 
+  /api/v1/distribution/artifacts:
+    get:
+      summary: Inspect the local distribution catalog
+      description: >
+        Lists registered projects on the enabled node. Include both project and channel
+        to also list up to 25 locally known versions in descending publication sequence.
+        The list includes yanked and grace-period versions and reports which artifact bytes
+        are stored by this node. This works on origins and mirrors with orchestration disabled.
+      security:
+        - deployToken: []
+      parameters:
+        - { name: project, in: query, schema: { type: string } }
+        - { name: channel, in: query, schema: { type: string, enum: [release, candidate, ci] } }
+        - { name: cursor, in: query, schema: { type: string }, description: next_cursor from the previous page }
+      responses:
+        '200':
+          description: Local distribution catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  data: { $ref: '#/components/schemas/DistributionCatalog' }
+        '400': { description: Invalid scope or cursor }
+        '401': { description: Invalid or missing deploy token }
+        '503': { description: Distribution is disabled or the deploy token is unavailable }
+  /api/v1/distribution/artifacts/{project}/{channel}/{version}/{action}:
+    post:
+      summary: Update an origin version's distribution state
+      description: >
+        Applies the equivalent Grail maintenance action. This endpoint uses the seven-day
+        default grace period. It does not deploy any service. Distribution admin credentials
+        are provided separately from the deploy token.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: channel, in: path, required: true, schema: { type: string, enum: [release, candidate, ci] } }
+        - { name: version, in: path, required: true, schema: { type: string } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [yank, unyank, deprecate, cancel-deprecate] } }
+      responses:
+        '200': { description: State updated with the Grail maintenance result in data }
+        '400': { description: Invalid version reference or action }
+        '401': { description: Invalid or missing deploy token or distribution admin credential }
+        '403': { description: Version maintenance is served by the origin }
+        '404': { description: Version or requested state was not found }
+        '409': { description: A version referenced by another release cannot be scheduled for removal }
+        '503': { description: Distribution is disabled or the deploy token is unavailable }
   /api/v1/deploy/manifests:
     get:
       summary: Aggregated deploy manifests
@@ -895,6 +947,39 @@ paths:
 
 components:
   schemas:
+    DistributionCatalog:
+      type: object
+      required: [projects, versions, next_cursor]
+      properties:
+        projects: { type: array, items: { type: string } }
+        next_cursor: { type: string, description: Empty on the final page }
+        versions:
+          type: array
+          items:
+            type: object
+            required: [version, published_at, state, resources]
+            properties:
+              version: { type: string }
+              published_at: { type: string, format: date-time }
+              state:
+                type: object
+                required: [yanked, grace]
+                properties:
+                  yanked: { type: boolean }
+                  grace: { type: boolean }
+                  remove_at: { type: string, format: date-time }
+              resources:
+                type: array
+                items:
+                  type: object
+                  required: [name, platform, digest, size, url, stored_locally]
+                  properties:
+                    name: { type: string }
+                    platform: { type: string }
+                    digest: { type: string }
+                    size: { type: integer, format: int64 }
+                    url: { type: string, description: Canonical download path }
+                    stored_locally: { type: boolean }
     CupbearerHealth:
       type: object
       required: [success, message, data]
@@ -1234,6 +1319,10 @@ components:
                 wizard prefills from manifests when available.
               additionalProperties: { type: string }
   securitySchemes:
+    distributionAdmin:
+      type: http
+      scheme: bearer
+      description: The existing origin distribution admin credential.
     deployToken:
       type: apiKey
       in: header

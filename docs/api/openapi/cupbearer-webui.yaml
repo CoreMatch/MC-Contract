@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cupbearer-WebUI Armorial first-run API
-  version: 1.0.0
+  version: 1.1.0
   description: >
     Contract for the Cupbearer-WebUI ops panel surface added for the Armorial
     first-run flow (spec: `knowledge/0009-armorial-first-run.md` in
@@ -28,6 +28,48 @@ servers:
 security:
   - panelSession: []
 paths:
+  /api/distribution/artifacts:
+    get:
+      summary: Inspect projects and published artifacts on the connected distribution node
+      description: Uses the panel session and the panel's server-side deploy token.
+      parameters:
+        - { name: project, in: query, schema: { type: string } }
+        - { name: channel, in: query, schema: { type: string, enum: [release, candidate, ci] } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Local distribution catalog in data
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  data: { $ref: './ha-cupbearer.yaml#/components/schemas/DistributionCatalog' }
+        '401': { description: Operator authentication required or invalid }
+        '503': { description: Distribution is unavailable }
+  /api/distribution/artifacts/{project}/{channel}/{version}/{action}:
+    post:
+      summary: Update a published version on the connected origin
+      description: Requires the panel session and the origin's distribution admin credential.
+      security:
+        - panelSession: []
+          distributionAdmin: []
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: channel, in: path, required: true, schema: { type: string, enum: [release, candidate, ci] } }
+        - { name: version, in: path, required: true, schema: { type: string } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [yank, unyank, deprecate, cancel-deprecate] } }
+      responses:
+        '200': { description: State updated with the Grail maintenance result in data }
+        '400': { description: Invalid artifact reference or action }
+        '401': { description: Invalid session or distribution admin credential }
+        '403': { description: Version maintenance requires the origin }
+        '404': { description: Version or requested state was not found }
+        '409': { description: Version is referenced by another release }
+        '503': { description: Distribution is unavailable }
   /api/operations:
     post:
       summary: Create or resume a first-run operation
@@ -758,6 +800,10 @@ paths:
 
 components:
   securitySchemes:
+    distributionAdmin:
+      type: http
+      scheme: bearer
+      description: Origin distribution admin credential provided for the current action.
     panelSession:
       type: apiKey
       in: cookie
