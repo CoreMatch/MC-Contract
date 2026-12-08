@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.15.0
+  version: 1.16.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -146,6 +146,27 @@ info:
     `/api/v1/deploy/run` body additionally documents the already-implemented
     per-run `target_versions` map (project -> explicitly registered version),
     aligning the contract with the implementation.
+
+    Since contract 1.16.0 the deploy and bootstrap surfaces carry i18n
+    companion fields (additive only — every legacy human-readable (Chinese)
+    string field is preserved verbatim, side by side with stable machine
+    codes): structured user-facing texts use the shared `I18nMessage` shape
+    (`code` + optional `params` + optional `text` fallback), plain texts are
+    accompanied by `*_code` / `*_params` sibling fields, and string arrays by
+    index-aligned `*_messages` arrays. Consumers localize by `code` and fall
+    back to the accompanying original text when a code is unregistered;
+    legacy clients can ignore every companion field. Codes are stable
+    lower_snake_case, grouped by subsystem prefix (`validate_`,
+    `preflight_`, `discovery_`, `run_`, `container_`, `docker_`, `dist_`,
+    `panel_`, `bootstrap_` — registered as groups in
+    `docs/api/error-codes.md`, authoritative lists live in the upstream
+    `internal/` packages) plus four server-layer refusal codes
+    (`rollback_not_available`, `release_channel_invalid`,
+    `container_stack_docker_unavailable`,
+    `container_stack_no_enabled_projects`) on the corresponding 400 bodies.
+    Distribution operator envelopes gain top-level `message_code` /
+    `message_params`; the node-facing distribution surface (whose envelope
+    had no code field) gains top-level `code` / `params` beside `error`.
 servers:
   - url: /
 
@@ -256,8 +277,27 @@ paths:
                 properties:
                   success: { const: true }
                   message: { type: string }
+                  message_code:
+                    type: string
+                    description: >
+                      i18n companion (contract 1.16.0): stable `dist_*` catalog
+                      key for `message` (e.g. `dist_projects_listed`,
+                      `dist_artifacts_listed`); present whenever the service can
+                      attribute the text to a single template.
+                  message_params:
+                    type: object
+                    additionalProperties: true
+                    description: >
+                      i18n companion interpolation params for `message_code`
+                      (present only when the code carries parameters). Legacy
+                      clients can ignore both fields; `message` stays verbatim.
                   data: { $ref: '#/components/schemas/DistributionCatalog' }
-        '400': { description: Invalid scope or cursor }
+        '400':
+          description: Invalid scope or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistributionOperatorError'
         '401': { description: Invalid or missing deploy token }
         '503': { description: Distribution is disabled or the deploy token is unavailable }
   /api/v1/distribution/artifacts/{project}/{channel}/{version}/{action}:
@@ -276,12 +316,42 @@ paths:
         - { name: version, in: path, required: true, schema: { type: string } }
         - { name: action, in: path, required: true, schema: { type: string, enum: [yank, unyank, deprecate, cancel-deprecate] } }
       responses:
-        '200': { description: State updated with the Grail maintenance result in data }
-        '400': { description: Invalid version reference or action }
+        '200':
+          description: State updated with the Grail maintenance result in data
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  message_code:
+                    type: string
+                    description: >
+                      i18n companion (contract 1.16.0): stable `dist_*` key for
+                      `message` (e.g. `dist_artifact_state_updated`); `message`
+                      stays verbatim and legacy clients can ignore the pair.
+                  message_params:
+                    type: object
+                    additionalProperties: true
+                    description: Interpolation params for `message_code` (present only when parameterized).
+                  data: { type: object, description: Grail maintenance result }
+        '400':
+          description: Invalid version reference or action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistributionOperatorError'
         '401': { description: Invalid or missing deploy token or distribution admin credential }
         '403': { description: Version maintenance is served by the origin }
         '404': { description: Version or requested state was not found }
-        '409': { description: A version referenced by another release cannot be scheduled for removal }
+        '409':
+          description: A version referenced by another release cannot be scheduled for removal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistributionOperatorError'
         '503': { description: Distribution is disabled or the deploy token is unavailable }
   /api/v1/deploy/manifests:
     get:
@@ -326,6 +396,14 @@ paths:
       responses:
         '200':
           description: Status report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationStatusReport' }
         '503':
           description: Orchestration disabled
 
@@ -358,6 +436,14 @@ paths:
       responses:
         '200':
           description: Preflight report (graded blockers/warnings)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PreflightReport' }
         '400':
           description: Aggregate validation failed or bad scope
         '503':
@@ -370,6 +456,19 @@ paths:
       responses:
         '200':
           description: Run summaries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          runs:
+                            type: array
+                            items: { $ref: '#/components/schemas/OrchestrationRunSummary' }
         '503':
           description: Orchestration disabled
 
@@ -385,6 +484,14 @@ paths:
       responses:
         '200':
           description: Run record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationRun' }
         '404':
           description: Run not found
         '503':
@@ -410,6 +517,24 @@ paths:
       responses:
         '200':
           description: Discovery preview and non-fatal source warnings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          report: { $ref: '#/components/schemas/DiscoveryReport' }
+                          warnings:
+                            type: array
+                            description: >
+                              Legacy verbatim texts (parallel to
+                              `report.warning_messages`; since 1.16.0
+                              manifest-validation texts are merged into both).
+                            items: { type: string }
         '503':
           description: Orchestration disabled
 
@@ -470,8 +595,43 @@ paths:
                             directory: { type: string }
                             project: { type: string }
                             reason: { type: string }
+                            reason_code:
+                              type: string
+                              description: >
+                                i18n companion (contract 1.16.0): stable
+                                `discovery_import_skip_*` key for `reason`
+                                (`reason` stays the verbatim original text);
+                                omitted when the reason cannot be attributed
+                                to a single template.
+                            reason_params:
+                              type: object
+                              additionalProperties: true
+                              description: Interpolation params for `reason_code`.
         '400':
           description: Invalid selection, duplicate project/port, or unsafe directory
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        description: >
+                          Field-level validation detail (contract 1.16.0
+                          companion: `code` + `params` alongside the legacy
+                          `field`/`message` pair; both omitted when the
+                          failure carries no stable code).
+                        properties:
+                          field: { type: string }
+                          code:
+                            type: string
+                            description: Stable `discovery_validate_*` catalog key.
+                          params:
+                            type: object
+                            additionalProperties: true
+                            description: Interpolation params (e.g. port/project for `discovery_validate_port_taken`).
         '401':
           description: Invalid or missing X-Deploy-Token
         '503':
@@ -528,7 +688,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReleaseChannel'
-        '400': { description: channel 非法枚举 }
+        '400':
+          description: channel 非法枚举
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message]
+                properties:
+                  success: { const: false }
+                  message:
+                    type: string
+                    description: 中文原文（逐字不变，兼容旧客户端）
+                  code:
+                    type: string
+                    enum: [release_channel_invalid]
+                    description: >
+                      i18n companion (contract 1.16.0): stable refusal code for
+                      the invalid-channel family only; persistence failures keep
+                      the legacy uncoded shape.
+                  params:
+                    type: object
+                    description: >
+                      Interpolation params: submitted `channel` plus the
+                      `available` enum list.
         '500': { description: 落盘失败 }
   /api/v1/deploy/run:
     post:
@@ -576,8 +759,35 @@ paths:
       responses:
         '202':
           description: Run started (returns run id, planned order, preflight report)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationRun' }
         '400':
           description: Validation failed, preflight blocked, or bad scope
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        description: >
+                          Validation refusals carry `errors` (verbatim
+                          strings); preflight refusals carry the full graded
+                          `preflight` report (whose findings gained the
+                          1.16.0 `detail_code` / `detail_params` companions).
+                        properties:
+                          errors:
+                            type: array
+                            items: { type: string }
+                          preflight: { $ref: '#/components/schemas/PreflightReport' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '409':
@@ -614,10 +824,48 @@ paths:
       responses:
         '202':
           description: Rollback started
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationRun' }
         '400':
           description: >
             Unknown project, foreign project, no previous release, or
             preflight blocked
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        description: >
+                          Stable refusal code (contract 1.16.0 companion,
+                          present only for the rollback-target-unavailable
+                          family): `rollback_not_available`. `message` is the
+                          verbatim original text either way; unrecognized
+                          refusals carry no code.
+                        enum: [rollback_not_available]
+                      params:
+                        type: object
+                        additionalProperties: true
+                        description: >
+                          Interpolation params for `code` (contract 1.16.0):
+                          `project`, plus `target` when a rollback target was
+                          requested.
+                      data:
+                        type: object
+                        properties:
+                          errors:
+                            type: array
+                            items: { type: string }
+                          preflight: { $ref: '#/components/schemas/PreflightReport' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '409':
@@ -649,8 +897,44 @@ paths:
       responses:
         '202':
           description: Container trigger started (returns the run snapshot)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationRun' }
         '400':
           description: Manifest validation failed; trigger refused
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        description: >
+                          Stable refusal code (contract 1.16.0 companion;
+                          unrecognized refusals carry no code and the client
+                          falls back to the verbatim `message`):
+                          `container_stack_docker_unavailable` (docker daemon
+                          unreachable, original cause in `params.reason`) or
+                          `container_stack_no_enabled_projects` (no published
+                          image reference to orchestrate).
+                        enum: [container_stack_docker_unavailable, container_stack_no_enabled_projects]
+                      params:
+                        type: object
+                        additionalProperties: true
+                        description: Interpolation params for `code`.
+                      data:
+                        type: object
+                        properties:
+                          errors:
+                            type: array
+                            items: { type: string }
         '401':
           description: Invalid or missing X-Deploy-Token
         '409':
@@ -673,6 +957,14 @@ paths:
       responses:
         '200':
           description: Bootstrap status and wizard metadata
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapStatusData' }
 
   /api/v1/deploy/bootstrap/infra:
     get:
@@ -688,6 +980,14 @@ paths:
       responses:
         '200':
           description: Infrastructure status for mysql and redis
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapInfraFacts' }
 
   /api/v1/deploy/bootstrap/infra/mysql:
     post:
@@ -719,10 +1019,21 @@ paths:
       responses:
         '200':
           description: MySQL ready (returns the instance facts)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapInfraInstance' }
         '400':
           description: >
             Port conflict, external instance without credentials, or launch
             failure — human-readable message
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BootstrapEnvelope' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '503':
@@ -752,8 +1063,19 @@ paths:
       responses:
         '200':
           description: Redis ready (returns the instance facts)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapInfraInstance' }
         '400':
           description: Port conflict or launch failure — human-readable message
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BootstrapEnvelope' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '503':
@@ -827,6 +1149,14 @@ paths:
             `detail` (human-readable situation, including the contextual
             guidance for the managed-but-unreadable and external-instance
             cases when nothing traceable was found).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CredentialHintsReport' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '503':
@@ -854,10 +1184,31 @@ paths:
       responses:
         '200':
           description: Plan computed (nothing written)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapPlanReport' }
         '400':
           description: >
             Invalid or incomplete inputs; the data section carries per-field
             human-readable messages
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          field_errors:
+                            type: array
+                            items: { $ref: '#/components/schemas/BootstrapFieldError' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '503':
@@ -890,12 +1241,36 @@ paths:
       responses:
         '202':
           description: Bootstrap run started (returns the run snapshot)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapRunRecord' }
         '400':
           description: Invalid or incomplete inputs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          field_errors:
+                            type: array
+                            items: { $ref: '#/components/schemas/BootstrapFieldError' }
         '401':
           description: Invalid or missing X-Deploy-Token
         '409':
           description: A bootstrap run is already in progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BootstrapEnvelope' }
         '503':
           description: Deploy token not configured
 
@@ -908,6 +1283,19 @@ paths:
       responses:
         '200':
           description: Run summaries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          runs:
+                            type: array
+                            items: { $ref: '#/components/schemas/BootstrapRunSummary' }
 
   /api/v1/deploy/bootstrap/runs/{id}:
     get:
@@ -923,8 +1311,19 @@ paths:
       responses:
         '200':
           description: Run record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BootstrapEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/BootstrapRunRecord' }
         '404':
           description: Run not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BootstrapEnvelope' }
 
   /api/v1/deploy/webui:
     get:
@@ -944,9 +1343,626 @@ paths:
       responses:
         '200':
           description: Cupbearer-WebUI supervision status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  code:
+                    type: string
+                    enum: [bootstrap_webui_status_ok, bootstrap_webui_not_wired]
+                    description: >
+                      Envelope outcome code (contract 1.16.0 companion on the
+                      bootstrap/webui surface).
+                  message_code:
+                    type: string
+                    description: >
+                      i18n companion (contract 1.16.0): stable `panel_*` key for
+                      the supervision detail (mirrors `data.detail_message.code`);
+                      omitted when the detail cannot be attributed to a single
+                      template. `message` and `data.detail` stay verbatim.
+                  message_params:
+                    type: object
+                    additionalProperties: true
+                    description: Interpolation params for `message_code`.
+                  data: { $ref: '#/components/schemas/WebUISupervisionStatus' }
 
 components:
   schemas:
+    I18nMessage:
+      type: object
+      description: >
+        Structured user-facing text (contract 1.16.0 i18n companion; shared
+        across this contract). Consumers localize by `code` (catalog lookup
+        with `params` interpolation) and fall back to `text` — the verbatim
+        original (Chinese) with parameters already substituted — whenever a
+        code is unregistered. Legacy clients may ignore these objects
+        entirely: the plain string fields they accompany are preserved
+        verbatim.
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: >
+            Stable lower_snake_case catalog key, grouped by subsystem prefix
+            (`validate_` / `preflight_` / `discovery_` / `run_` /
+            `container_` / `docker_` / `dist_` / `panel_` / `bootstrap_`).
+            The same template with different parameters shares one code.
+        params:
+          type: object
+          additionalProperties: true
+          description: >
+            Dictionary interpolation parameters (display scalars or lists
+            only). Present only when the template is parameterized.
+        text:
+          type: string
+          description: >
+            Verbatim original text (params already interpolated) — the
+            fallback rendering for unregistered codes.
+    ResponseEnvelope:
+      type: object
+      description: >
+        Unified response envelope. All pre-existing fields are unchanged;
+        this schema exists so the contract can wrap it with `allOf` when
+        adding response bodies.
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message:
+          type: string
+          description: Verbatim human-readable text (legacy Chinese originals preserved).
+        error:
+          type: string
+          description: Legacy error-detail field, present on some error bodies.
+    PreflightCheckResult:
+      type: object
+      description: >
+        One graded preflight finding. Since contract 1.16.0 `detail` (the
+        verbatim original naming the concrete path/port/address) is
+        accompanied by the stable `detail_code` / `detail_params` pair;
+        `name` is a machine identifier and is never localized.
+      required: [name, ok, detail]
+      properties:
+        project: { type: string, description: Empty for global checks (e.g. Tinyvisor). }
+        name: { type: string }
+        level: { type: string, enum: [blocker, warning] }
+        ok: { type: boolean }
+        detail: { type: string }
+        detail_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0): stable `preflight_*` key for
+            `detail`; omitted when the text cannot be attributed to a single
+            template. Old run records simply lack the pair.
+        detail_params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `detail_code`.
+    PreflightReport:
+      type: object
+      required: [checked_at, mode, scope, results, blockers, warnings]
+      properties:
+        checked_at: { type: string, format: date-time }
+        mode: { type: string, enum: [deploy, rollback] }
+        scope:
+          type: array
+          items: { type: string }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/PreflightCheckResult' }
+        blockers:
+          type: array
+          items: { $ref: '#/components/schemas/PreflightCheckResult' }
+        warnings:
+          type: array
+          items: { $ref: '#/components/schemas/PreflightCheckResult' }
+    OrchestrationStepRecord:
+      type: object
+      description: >
+        One pipeline step of an orchestration run. Since contract 1.16.0 the
+        verbatim `detail` may be accompanied by `detail_code` /
+        `detail_params` (only when it maps deterministically to a single
+        template; the consumer falls back to `detail` when the code is
+        absent).
+      required: [name, ok]
+      properties:
+        name: { type: string }
+        ok: { type: boolean }
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+    OrchestrationProjectResult:
+      type: object
+      description: >
+        Per-project outcome of an orchestration run. Since contract 1.16.0
+        `detail` (verbatim) is accompanied by `detail_code` /
+        `detail_params` (`run_*` / `container_*` prefixes); when the detail
+        concatenates several segments the template carries the earlier text
+        in a `{base}` parameter.
+      required: [project, outcome, declared_version]
+      properties:
+        project: { type: string }
+        outcome:
+          type: string
+          enum: [pending, up-to-date, deployed, rolled-back, reachable, failed, skipped, foreign, plugin, dry-run, restarting]
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+        declared_version: { type: string }
+        active_version: { type: string }
+        active_image_id: { type: string }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/OrchestrationStepRecord' }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    OrchestrationRun:
+      type: object
+      description: >
+        Orchestration run record (deploy / rollback / container-trigger).
+        Since contract 1.16.0 the verbatim `notes` array is accompanied by
+        the index-aligned structured `note_messages` array (entries with a
+        `code` are translatable, code-less entries are plain fallbacks).
+      required: [id, type, state, options, order, results]
+      properties:
+        id: { type: string }
+        type: { type: string, description: deploy | rollback | container-trigger }
+        state: { type: string, description: running | done | failed }
+        options:
+          type: object
+          properties:
+            projects:
+              type: array
+              items: { type: string }
+            target_versions:
+              type: object
+              additionalProperties: { type: string }
+            group: { type: string }
+            dry_run: { type: boolean }
+            auto_rollback_on_fail: { type: boolean }
+        order:
+          type: array
+          items: { type: string }
+        results:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/OrchestrationProjectResult' }
+        preflight: { $ref: '#/components/schemas/PreflightReport' }
+        notes:
+          type: array
+          items: { type: string }
+        note_messages:
+          type: array
+          description: >
+            i18n companion (contract 1.16.0): index-aligned with `notes`;
+            each entry's `text` equals the corresponding note verbatim.
+            Legacy clients can ignore it; old run records lack the field.
+          items: { $ref: '#/components/schemas/I18nMessage' }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    OrchestrationRunSummary:
+      type: object
+      required: [id, type, state, started_at, outcomes]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        state: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        outcomes:
+          type: object
+          additionalProperties: { type: integer }
+    OrchestrationStatusProject:
+      type: object
+      description: >
+        Per-project view of the declared-vs-live status report. Since
+        contract 1.16.0 `detail` (verbatim) may be accompanied by
+        `detail_code` / `detail_params` when encodable (e.g. the
+        `run_plugin_registered` plugin-registration text).
+      required: [project, kind, group, manager, foreign, declared_version]
+      properties:
+        project: { type: string }
+        kind: { type: string }
+        group: { type: string }
+        manager: { type: string }
+        foreign: { type: boolean }
+        declared_version: { type: string }
+        active_version: { type: string }
+        active_image_id: { type: string }
+        tinyvisor_state: { type: string }
+        healthy: { type: boolean }
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+    OrchestrationStatusReport:
+      type: object
+      required: [generated_at, tinyvisor_reachable, process_managers, projects]
+      properties:
+        generated_at: { type: string, format: date-time }
+        tinyvisor_reachable: { type: boolean }
+        process_managers:
+          type: array
+          items:
+            type: object
+            required: [manager, reachable]
+            properties:
+              manager: { type: string }
+              reachable: { type: boolean }
+        projects:
+          type: array
+          items: { $ref: '#/components/schemas/OrchestrationStatusProject' }
+    DiscoveryLiveSettings:
+      type: object
+      description: Read-only non-secret settings preview (shape unchanged by the i18n extension).
+      required: [config, port, version]
+      properties:
+        revision: { type: string }
+        config: { type: string }
+        port: { type: integer }
+        public_origin: { type: string }
+        version: { type: string }
+    DiscoveryCandidate:
+      type: object
+      description: >
+        One discovered deployment directory. Since contract 1.16.0 the
+        verbatim `blockers` array is accompanied by the index-aligned
+        structured `blocker_messages` array (`discovery_blocker_*` keys),
+        and `settings_error` by `settings_code` / `settings_params`
+        (`discovery_settings_*`; absent when there is no settings error).
+      required: [directory, project, display_name, detected_manager, import_manager, runtime, ports, confidence, evidence, blockers, importable, existing_manifest, imported]
+      properties:
+        directory: { type: string }
+        project: { type: string }
+        display_name: { type: string }
+        detected_manager: { type: string }
+        import_manager: { type: string }
+        runtime: { type: string }
+        binary_path: { type: string }
+        ports:
+          type: array
+          items: { type: integer }
+        port: { type: integer }
+        health_path: { type: string }
+        health_status: { type: integer }
+        confidence: { type: string }
+        evidence:
+          type: array
+          items: { type: string }
+        blockers:
+          type: array
+          items: { type: string }
+        blocker_messages:
+          type: array
+          description: >
+            i18n companion (contract 1.16.0): index-aligned with `blockers`;
+            entries carry `discovery_blocker_*` codes and parameters (e.g.
+            `discovery_blocker_manifest_invalid` bundles the merged
+            validation details in `params.details` plus their `detail_codes`).
+          items: { $ref: '#/components/schemas/I18nMessage' }
+        importable: { type: boolean }
+        settings: { $ref: '#/components/schemas/DiscoveryLiveSettings' }
+        settings_error: { type: string }
+        settings_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0): stable `discovery_settings_*`
+            key for `settings_error`; omitted when `settings_error` is empty.
+        settings_params:
+          type: object
+          additionalProperties: true
+        existing_manifest: { type: boolean }
+        imported: { type: boolean }
+    DiscoveryRootReport:
+      type: object
+      required: [root, discovery_depth, candidates, errors, truncated]
+      properties:
+        root: { type: string }
+        discovery_depth: { type: integer }
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/DiscoveryCandidate' }
+        errors:
+          type: array
+          items: { type: string }
+        error_messages:
+          type: array
+          description: >
+            i18n companion (contract 1.16.0): index-aligned structured
+            entries for `errors` (per-root scan failures).
+          items: { $ref: '#/components/schemas/I18nMessage' }
+        truncated: { type: boolean }
+    DiscoveryReport:
+      type: object
+      description: >
+        Deployment-directory discovery preview. Since contract 1.16.0 the
+        verbatim top-level `warnings` array is accompanied by the
+        index-aligned structured `warning_messages` array (environment read
+        failures use `discovery_warn_*` keys; merged manifest-validation
+        findings reuse the `validate_*` / `run_*` keys of the validation
+        report, and code-less entries are plain text fallbacks). Entries
+        from pre-1.16.0 producers may lack the companion arrays entirely.
+      required: [generated_at, roots, warnings]
+      properties:
+        generated_at: { type: string, format: date-time }
+        roots:
+          type: array
+          items: { $ref: '#/components/schemas/DiscoveryRootReport' }
+        warnings:
+          type: array
+          items: { type: string }
+        warning_messages:
+          type: array
+          items: { $ref: '#/components/schemas/I18nMessage' }
+    BootstrapEnvelope:
+      type: object
+      description: >
+        Envelope of every `/api/v1/deploy/bootstrap/*` response. Since
+        contract 1.16.0 the bootstrap surface carries a top-level stable
+        outcome `code` (e.g. `bootstrap_status_ok`, `bootstrap_plan_ok`,
+        `bootstrap_run_started`, `bootstrap_run_in_progress`,
+        `bootstrap_payload_invalid` with `params.error`, or the CodedError
+        code/params of the failing step) beside the unchanged `success` /
+        `message`. Legacy clients can ignore both fields.
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        code:
+          type: string
+          description: Stable `bootstrap_*` outcome/refusal key (companion; message stays verbatim).
+        params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `code` (present only when parameterized).
+        error:
+          type: string
+          description: Legacy error-detail field (present on some error bodies).
+    BootstrapFieldError:
+      type: object
+      description: >
+        One wizard-blocking validation finding (returned in
+        `data.field_errors` by bootstrap plan/run 400 bodies). Since
+        contract 1.16.0 the verbatim `message` is accompanied by the stable
+        `code` / `params` pair (`bootstrap_validate_*`).
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }
+        code: { type: string }
+        params:
+          type: object
+          additionalProperties: true
+    BootstrapPlanItem:
+      type: object
+      description: >
+        One plan row. Since contract 1.16.0 the verbatim `detail` and
+        (where it is a translated label rather than an address/key name)
+        `target` are accompanied by `detail_code` / `detail_params` and
+        `target_code` / `target_params` (`bootstrap_plan_*` /
+        `bootstrap_step_*` keys).
+      required: [step, action, target, detail]
+      properties:
+        step: { type: string }
+        action:
+          type: string
+          enum: [generate, reuse, write, merge, skip-exists, warn-drift, execute, blocker]
+        target: { type: string }
+        target_code:
+          type: string
+          description: Stable key for `target` (only placeholder labels are coded; addresses and key names stay as-is).
+        target_params:
+          type: object
+          additionalProperties: true
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+    BootstrapPlanReport:
+      type: object
+      required: [items, secrets]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BootstrapPlanItem' }
+        secrets:
+          type: object
+          description: Secret name -> existing-value fingerprint or "(will-generate)".
+          additionalProperties: { type: string }
+    BootstrapStepRecord:
+      type: object
+      description: >
+        One step of a bootstrap run record (masked/fingerprint details
+        only). Since contract 1.16.0 `detail` is accompanied by
+        `detail_code` / `detail_params`; runs recorded before the extension
+        deserialize without the pair and the verbatim `detail` stays
+        readable.
+      required: [name, status, updated_at]
+      properties:
+        name: { type: string }
+        status:
+          type: string
+          enum: [pending, ok, skipped, warn, failed]
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+        updated_at: { type: string, format: date-time }
+    BootstrapRunRecord:
+      type: object
+      description: >
+        Bootstrap run record (resume basis; all values masked). Since
+        contract 1.16.0 the verbatim `notes` array is accompanied by the
+        index-aligned structured `note_messages` array.
+      required: [id, state, dry_run, steps, step_order]
+      properties:
+        id: { type: string }
+        state: { type: string, description: running | done | failed }
+        dry_run: { type: boolean }
+        steps:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/BootstrapStepRecord' }
+        step_order:
+          type: array
+          items: { type: string }
+        secrets:
+          type: object
+          description: Generated secret names -> fingerprints (never plaintext).
+          additionalProperties: { type: string }
+        notes:
+          type: array
+          items: { type: string }
+        note_messages:
+          type: array
+          items: { $ref: '#/components/schemas/I18nMessage' }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    BootstrapRunSummary:
+      type: object
+      required: [id, state, dry_run, started_at, step_counts]
+      properties:
+        id: { type: string }
+        state: { type: string }
+        dry_run: { type: boolean }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        step_counts:
+          type: object
+          additionalProperties: { type: integer }
+    BootstrapInfraInstance:
+      type: object
+      description: >
+        MySQL/Redis infrastructure facts for one instance. Since contract
+        1.16.0 the verbatim `detail` is accompanied by `detail_code` /
+        `detail_params` (`bootstrap_infra_*` keys).
+      required: [kind, mode, healthy]
+      properties:
+        kind: { type: string, enum: [mysql, redis] }
+        mode: { type: string, enum: [container, external, absent] }
+        container_name: { type: string }
+        compose_service: { type: string }
+        image: { type: string }
+        host_port: { type: integer }
+        container_port: { type: integer }
+        baremetal_address: { type: string }
+        compose_address: { type: string }
+        data_volume: { type: string }
+        healthy: { type: boolean }
+        detail: { type: string }
+        detail_code: { type: string }
+        detail_params:
+          type: object
+          additionalProperties: true
+    BootstrapInfraFacts:
+      type: object
+      required: [mysql, redis]
+      properties:
+        mysql: { $ref: '#/components/schemas/BootstrapInfraInstance' }
+        redis: { $ref: '#/components/schemas/BootstrapInfraInstance' }
+    BootstrapStatusData:
+      type: object
+      description: >
+        `data` of GET /api/v1/deploy/bootstrap/status (all secret values
+        masked or fingerprinted). The `infra` instances and the embedded
+        `webui.detail` gained the contract 1.16.0 companion fields
+        (`detail_code` on the not-wired branch, plus the
+        `BootstrapInfraInstance` companions).
+      properties:
+        state_exists: { type: boolean }
+        secrets:
+          type: object
+          description: Secret name -> masked value or "(absent)".
+          additionalProperties: { type: string }
+        signing_key_fingerprint: { type: string }
+        artifacts:
+          type: object
+          additionalProperties: { type: boolean }
+        deploy_token_configured: { type: boolean }
+        templates:
+          type: array
+          items: { type: string }
+        infra: { $ref: '#/components/schemas/BootstrapInfraFacts' }
+        defaults:
+          type: object
+          properties:
+            client_ids:
+              type: object
+              additionalProperties: { type: string }
+            db_names:
+              type: object
+              additionalProperties: { type: string }
+            app_db_user: { type: string }
+            config_files:
+              type: object
+              additionalProperties: { type: string }
+            baremetal_outputs:
+              type: object
+              additionalProperties: { type: string }
+        webui:
+          type: object
+          description: >
+            Supervision summary embedded in the status payload. Companion:
+            `detail_code` (stable key `bootstrap_webui_not_wired`) is
+            present on the not-wired branch; `detail` stays verbatim.
+          properties:
+            mode: { type: string }
+            address: { type: string }
+            pid: { type: integer }
+            healthy: { type: boolean }
+            binary_path: { type: string }
+            detail: { type: string }
+            detail_code: { type: string }
+    WebUISupervisionStatus:
+      type: object
+      description: >
+        `data` of GET /api/v1/deploy/webui (supervision view). Since
+        contract 1.16.0 the verbatim `detail` is accompanied by the
+        structured `detail_message` (`panel_*` code/params/text), mirrored
+        at the envelope level as `message_code` / `message_params`.
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [managed, reused, disabled, unavailable] }
+        address: { type: string }
+        pid: { type: integer }
+        healthy: { type: boolean }
+        binary_path: { type: string }
+        detail: { type: string }
+        detail_message: { $ref: '#/components/schemas/I18nMessage' }
+    DistributionOperatorError:
+      type: object
+      description: >
+        Operator-facing distribution error envelope (deploy-token
+        authenticated surface). Since contract 1.16.0 the legacy
+        `success` / `code` / `message` fields are unchanged and the
+        stable message attribution is carried beside them as
+        `message_code` / `message_params`. On the node-facing
+        (non-operator) distribution surface the `{"error": ...}` envelope
+        gains top-level `code` / `params` companions instead (it had no
+        code field before).
+      required: [success, code, message]
+      properties:
+        success: { const: false }
+        code:
+          type: string
+          description: Legacy envelope code (e.g. `invalid_credentials`, `distribution_version_not_found`).
+        message: { type: string }
+        message_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0): stable `dist_*` key for
+            `message`; omitted when unattributable.
+        message_params:
+          type: object
+          additionalProperties: true
     DistributionCatalog:
       type: object
       required: [projects, versions, next_cursor]
@@ -1167,6 +2183,26 @@ components:
             Human-readable situation, including the contextual guidance shown
             when nothing traceable was found (managed-but-unreadable vs
             external-instance).
+        detail_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0): stable `bootstrap_hint_*` key
+            for `detail`; omitted when unattributable. Legacy clients can
+            ignore it — `detail` stays verbatim.
+        detail_params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `detail_code`.
+        provenance_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0): stable `bootstrap_hint_*` key
+            for `provenance` (which container/file/directory the value came
+            from); omitted when `provenance` is absent or unattributable.
+        provenance_params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `provenance_code` (e.g. container, env key, directory, initialization time).
     CredentialHintsReport:
       type: object
       description: Credential prefill hints report (contract 1.7.0).
