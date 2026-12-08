@@ -85,11 +85,13 @@ The following error codes are the stable registry for current Armorial business 
 | `oauth_invalid_code_challenge` | Invalid or missing PKCE code challenge |
 | `oauth_insufficient_scope` | Token does not carry the required scope |
 | `oauth_access_denied` | Access denied by OAuth2 authorization policy |
+| `oauth_client_conflict` | A service-client ID or credential ID is already in use, or legacy registration attempted to recover a managed credential (HTTP 409). |
+| `oauth_client_not_found` | The requested ordinary service client or credential does not exist (HTTP 404). |
 | `invalid_client_metadata` | Self-service client registration metadata is invalid (Armorial core `POST /oauth/register`; the RFC 7591 §3.2.2 error code): the service name is not presence-registered, a requested scope lies outside the service's `oauth2.service_scope_allowlist` entry (or is a super/`db.*` scope), `client_name` is missing, the body is malformed, or the requested `client_name` collides with a legacy client row carrying the super client secret — such a row is refused, never returned (HTTP 400) |
 | `oauth_login_required` | Missing Bearer access token |
 | `login_ticket_required` | Missing login ticket |
 | `invalid_login_ticket` | Login ticket is invalid or expired |
-| `endpoint_deprecated` | Endpoint has been removed from active auth flow (constant defined in Armorial core; no endpoint currently returns it) |
+| `endpoint_deprecated` | Legacy service-client registration has been disabled (HTTP 410) |
 | `hook_denied` | A registered webhook hook vetoed the request (Armorial core OAuth2 flow) |
 | `hook_failed` | A required webhook hook failed and the fail policy closed the request (Armorial core OAuth2 flow) |
 | `database_not_ready` | Database middleware rejected the request before the schema was ready (Armorial core; returned without the unified `error` alias and `meta` fields) |
