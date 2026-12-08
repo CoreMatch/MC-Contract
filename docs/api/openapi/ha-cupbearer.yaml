@@ -130,7 +130,13 @@ info:
     set it is applied at orchestration time to every project whose artifact
     source is `grail`, overriding the manifest channel in the in-memory
     resolved manifest only; no project repository manifest is ever rewritten
-    (deploy-time override, never write-back). The setting is one value for the
+    (deploy-time override, never write-back). For a Grail version selector of
+    `latest`, `ci` also considers `candidate` and `release`, and `candidate`
+    also considers `release`. Cupbearer compares the signed publication
+    timestamps of the latest selectable artifact for the requested platform in
+    each eligible channel. Only a strictly later publication changes the
+    selection. Grail version identifiers are opaque. A pinned version resolves
+    only in the effective channel. The setting is one value for the
     whole fleet: it cannot be pinned per project, and changing it later applies
     to all projects at once but takes effect on the next deploy run (it does
     not by itself trigger a re-deploy). Container-path projects resolve images,
