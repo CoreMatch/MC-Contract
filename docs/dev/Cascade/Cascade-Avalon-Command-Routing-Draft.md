@@ -44,6 +44,19 @@ The plugin host resolves a registered owner before invoking it. A host sends the
 
 Command invocation is synchronous and at most once per dispatch. A selected plugin that is unready, times out, or returns an invalid response produces a private unavailable or failure reply. The host does not retry or fall through, because a timed-out operation may have completed. Once a plugin registration has been activated, temporary unavailability keeps its ownership until the registration is withdrawn or replaced. A negotiated change publishes the updated registration set atomically.
 
+## Command guidance on battleroom entry
+
+When a player successfully enters the battleroom and can send chat commands, Cascade and Avalon each send the joining player one short, private system message. Each service uses the player's language when available. The two messages cover different commands and may arrive in either order.
+
+| Sender | Required guidance | Example |
+| --- | --- | --- |
+| Cascade | Tell the player to start commands with `/` in chat. Show available proxy navigation commands and the qualified form for choosing a source. | `Type commands in chat with /. Use /cascade:rooms to list rooms or /cascade:goto <room-code> to switch rooms. Use /source:command to choose a command source.` |
+| Avalon | Show `/avalon:help` for commands available in the current room and how to use them. Include a room action example only when it is available to that player. | `Use /avalon:help for this room's commands. Room admins can use /avalon:start to start the match.` |
+
+Render examples using registered command names. Omit unavailable navigation or room actions from the message. Avalon room help includes discoverable, available Avalon plugin commands with their qualified names. Either service may include a discoverable plugin command when it is useful on entry. Keep the message short and use qualified syntax for examples so that each command reaches its intended owner.
+
+Avalon sends its message after confirming room membership and notifies Cascade of the successful entry for the bound proxy session. Cascade uses that backend notification to send its message to the same player on the same session. Registration and identity binding alone do not trigger either message. Scope the notification to the room admission so replayed notifications do not repeat the tips. A new admission, including after a reconnect, gets fresh guidance. When the player connects directly to Avalon, Avalon sends its room guidance on its own. A delayed or failed guidance message never blocks room entry.
+
 ## Cutover and acceptance
 
 Deploy command capability support to the participating Cascade and Avalon instances before switching their shared player entry point. Enable the new route only for compatible Cascade–Avalon pairs. Update help text, console usage, command-bearing configuration, shortcuts, and scripts to use `/`. At cutover, `.`, `-`, `_`, `!`, and bare command words cease to act as command prefixes or forms at textual command entry points. In player chat, inputs such as `.start` follow the ordinary chat path. Preserve stock quick actions through their structured operation when available and verify their behavior in a real client during cutover testing.
@@ -60,5 +73,9 @@ Deploy command capability support to the participating Cascade and Avalon instan
 | `.start`, `-start`, or `_start` in Headless or Relay chat | The text never invokes a command. |
 | A selected handler denies access or a selected plugin times out | The sender receives a private reply. No other handler executes. |
 | A selected handler receives arguments containing spaces or colons | The handler receives the original argument text. |
+| A player joins a battleroom through Cascade | The player receives one private proxy tip and one private room tip after admission. Other players receive neither. |
+| Registration completes before room entry, room entry is rejected, or an admission notification is repeated | Registration and rejection produce no entry tip. A repeated notification produces no duplicate tip. |
+| A player joins Avalon directly | The player receives the private Avalon room tip. |
+| The player lacks permission to start the match | The Avalon entry tip gives the help command and omits the start example. |
 
-The versioned wire definitions for command catalog compatibility and plugin invocation belong in the backend and plugin contracts when this draft is approved. The existing [backend control-plane contract](Cascade-Backend-v1.md) and [Cascade](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon](../../api/openapi/avalon-plugin-v1.yaml) plugin OpenAPI definitions describe the currently published interfaces.
+The versioned wire definitions for command catalog compatibility, battleroom entry notification, and plugin invocation belong in the backend and plugin contracts when this draft is approved. The existing [backend control-plane contract](Cascade-Backend-v1.md) and [Cascade](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon](../../api/openapi/avalon-plugin-v1.yaml) plugin OpenAPI definitions describe the currently published interfaces.
