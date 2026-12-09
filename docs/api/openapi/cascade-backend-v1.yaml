@@ -112,7 +112,7 @@ paths:
                   type: string
                   minLength: 1
                   description: >-
-                    Exact room selected by a published entry. Reject the bind
+                    Exact room selected by a published entry or a room jump. Reject the bind
                     if this game session cannot join that room.
                 expectedRoomCreatedAt:
                   type: string
@@ -125,8 +125,10 @@ paths:
                   type: string
                   enum: [code, lobby]
                   description: >-
-                    Required with expectedRoomCode. Recheck the room's current
-                    external access policy for this entry type.
+                    Required for published entries. Recheck the room's current
+                    external access policy for this entry type. A backend
+                    advertising exactJumpRoomBinding also accepts a room code
+                    and creation time with no externalJoinType for an in-game jump.
       responses:
         "204":
           description: Identity bound, or an exact idempotent retry was accepted.
@@ -520,6 +522,10 @@ components:
           type: boolean
           default: false
           description: The backend verifies the published room's creation time at identity binding.
+        exactJumpRoomBinding:
+          type: boolean
+          default: false
+          description: The backend verifies the selected room code and creation time for an in-game jump without applying external publication policy.
         roomSelection:
           type: string
           enum: [preregister-query]

@@ -294,6 +294,12 @@ Exclude rooms whose eligibility cannot be confirmed. A positive result
 does not reserve capacity. The backend applies live admission on the new
 connection, including the engine and plugin admission hooks.
 
+A backend advertising `exactJumpRoomBinding` also verifies the selection
+when binding a new game connection after `/goto`. Cascade sends
+`expectedRoomCode` and `expectedRoomCreatedAt` in the identity request and
+omits `externalJoinType`. The backend rejects a different room instance
+and applies normal admission independently of external publication mode.
+
 ## Room mod manifest
 
 Since v1.3 the backend exposes the mod set of its game core so that
