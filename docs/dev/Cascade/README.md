@@ -7,13 +7,13 @@ independently developed Rusted Warfare backend.
 ## Files
 
 - [`Cascade-Backend-v1.md`](./Cascade-Backend-v1.md): the contract document,
-  currently at **v1.6.0**, including player-specific room eligibility.
+  currently at **v1.7.0**, including command cutover negotiation.
   See the changelog for earlier revisions. Migrated from `CoreMatch/Cascade@f94f511` on 2026-11-04
   and revised here as the authoritative copy; the copy left in the Cascade
   repository is historical.
 - [`../../api/openapi/cascade-backend-v1.yaml`](../../api/openapi/cascade-backend-v1.yaml):
   OpenAPI 3.1 definition of the backend `/v1` control plane (`info.version`
-  tracks the contract version, currently `1.6.0`).
+  tracks the contract version, currently `1.7.0`).
 
 ## Counterpart implementations
 

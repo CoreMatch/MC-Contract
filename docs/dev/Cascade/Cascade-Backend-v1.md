@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.6.0
+# Cascade Backend Contract v1.7.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -203,6 +203,17 @@ The backend must make `PUT .../identity` idempotent for the exact same
 sessionID and jti. A retry with a different identity or jti for an already
 bound session fails with `SESSION_IDENTITY_CONFLICT`.
 
+## Player command cutover
+
+An Avalon backend that has enabled slash-only routing reports
+`playerCommandCatalog` in `GET /health`. The value is the lowercase
+hexadecimal SHA-256 of the shared player command catalog file. A Cascade
+instance in cutover mode only routes to backends that advertise the same
+catalog. It includes the catalog in the identity bind request for every
+session. An Avalon backend in cutover mode rejects a missing or different
+catalog before binding the identity. The ordinary transport trust
+requirements apply to both operations.
+
 ## Battleroom guidance
 
 After verifying an active account session, Cascade can send
@@ -358,6 +369,11 @@ errors must not expose tokens, certificates, or internal backend details.
   routing.
 
 ## Changelog
+
+### v1.6 → v1.7 (2026-12-09)
+
+Negotiate the shared player command catalog at backend readiness and
+session identity binding during slash-only cutover.
 
 ### v1.5 → v1.6 (2026-12-09)
 

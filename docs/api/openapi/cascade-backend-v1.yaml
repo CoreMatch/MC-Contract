@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.6.0
+  version: 1.7.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -60,6 +60,10 @@ paths:
                   status:
                     type: string
                     enum: [ready, not_ready]
+                  playerCommandCatalog:
+                    type: string
+                    pattern: "^[a-f0-9]{64}$"
+                    description: SHA-256 of the shared command catalog when the backend has enabled slash-only cutover.
         "403":
           $ref: "#/components/responses/TrustForbidden"
         "503":
@@ -98,6 +102,12 @@ paths:
                     it with EdDSA; since v1.1 backends do not verify the
                     signature (trust-strategy dependent) but still enforce the
                     structural claims and one-time jti.
+                playerCommandCatalog:
+                  type: string
+                  pattern: "^[a-f0-9]{64}$"
+                  description: >-
+                    Required when slash-only cutover is enabled. The backend
+                    rejects an absent or different catalog before binding.
       responses:
         "204":
           description: Identity bound, or an exact idempotent retry was accepted.
