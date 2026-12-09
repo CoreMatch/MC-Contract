@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.4.0
+# Cascade Backend Contract v1.5.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -203,6 +203,18 @@ The backend must make `PUT .../identity` idempotent for the exact same
 sessionID and jti. A retry with a different identity or jti for an already
 bound session fails with `SESSION_IDENTITY_CONFLICT`.
 
+## Battleroom guidance
+
+After verifying an active account session, Cascade can send
+`PUT /sessions/{sessionID}/battleroom-guidance` with the player's preferred
+`locale`. Use the same trusted control-plane connection as for identity
+binding. Avalon returns 202 while admission is pending. When the player has
+passed engine, room policy, and plugin admission, a 204 acknowledges admission
+and queues Avalon's private guidance once for that connection. Cascade uses
+the 204 to send its own private guidance. Retries for the same admission
+acknowledge it without queuing another message. A reconnect uses a new session
+and receives new guidance. Delivery is best effort and never delays admission.
+
 ## Room snapshot
 
 `GET /rooms` returns all rooms currently owned by this backend:
@@ -336,6 +348,10 @@ errors must not expose tokens, certificates, or internal backend details.
   routing.
 
 ## Changelog
+
+### v1.4 → v1.5 (2026-12-09)
+
+Add optional battleroom-guidance confirmation for verified account sessions.
 
 ### v1.3 → v1.4 (2026-12-09)
 

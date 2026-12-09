@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -112,6 +112,42 @@ paths:
         "410":
           $ref: "#/components/responses/BackendError"
         "503":
+          $ref: "#/components/responses/BackendError"
+  /sessions/{sessionID}/battleroom-guidance:
+    put:
+      operationId: confirmBattleroomGuidance
+      summary: Confirm admission and queue Avalon's private battleroom guidance
+      description: >-
+        Cascade calls this operation after verifying an active account session.
+        Authenticate Cascade using the same configured backend transport trust
+        strategy as identity binding. Only the bound session can receive guidance.
+        The response confirms whether Avalon has admitted the player after
+        engine, local, and plugin admission checks. Repeat requests for the same
+        admission acknowledge the result without queuing duplicate guidance.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locale:
+                  type: string
+                  description: The player's preferred language when Cascade knows it.
+      responses:
+        "202":
+          description: The session exists and admission is still pending.
+        "204":
+          description: Admission is confirmed and private guidance has been queued for this admission.
+        "400":
+          $ref: "#/components/responses/BackendError"
+        "403":
+          $ref: "#/components/responses/TrustForbidden"
+        "404":
+          $ref: "#/components/responses/BackendError"
+        "410":
           $ref: "#/components/responses/BackendError"
   /rooms/{code}:
     get:
