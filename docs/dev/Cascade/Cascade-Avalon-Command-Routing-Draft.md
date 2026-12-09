@@ -15,6 +15,14 @@ Players enter `/command [arguments]` or `/source:command [arguments]` in game ch
 
 Every textual command entry point uses `/`, including Avalon Headless and Relay chat, operator consoles and RCON, and configuration fields that accept command lines. Local operator commands keep their local dispatcher and authorization. The four-stage route applies to player chat entering Cascade. A directly connected Avalon player uses the two Avalon stages. Structured RPC operations, binary game actions, and in-process calls use their own typed interfaces.
 
+## Registration and sign-in before chat
+
+After game identity binding, the player chat entry point checks for an active, verified account session before normal chat or command dispatch. A game identity alone does not establish account sign-in. If the player has no registered account, has not signed in, or their sign-in has expired, respond to every submitted chat message with private registration and sign-in guidance. This includes plain text, `/help`, `/rooms`, and malformed or unknown commands. Consume the input at the gate so it does not reach room chat, plugins, votes, or downstream command handlers.
+
+The guidance gives the deployment's registration entry point and the sign-in steps. Cascade processes its own `/login` and, when available to the player, `/claim` to let players sign in or create and link an account through the supported claim flow. The matching explicitly Cascade-qualified forms work as well. These account commands are the only exceptions to the gate. Invalid or failed account commands return the applicable usage or failure reason with registration and sign-in guidance. Authentication input stays with the account handler. Replies and logs must omit submitted credentials and must not echo the original chat message.
+
+After registration or sign-in succeeds and a verified account session is active, process subsequent input normally. Discard earlier blocked input. Cascade enforces the gate on proxied player chat before forwarding, and Avalon must use trusted account state on direct player connections. If a direct Avalon deployment cannot authenticate the player locally, its private guidance directs the player to the configured registration and sign-in entry point. Direct access provides no path around the gate.
+
 ## Dispatch order
 
 ```text
@@ -29,6 +37,8 @@ Player → Cascade built-ins → Cascade plugins → Avalon built-ins → Avalon
 A qualified command selects exactly one source. Cascade checks the qualifier before built-in or plugin lookup and forwards `avalon` and `avalon.<plugin-id>` commands to the current Avalon backend with their qualifier intact. A missing source, missing command in the selected source, or unavailable selected source ends resolution. A direct Avalon connection treats Cascade-qualified sources as unavailable.
 
 Resolution stops when a handler owns the command. Successful execution, invalid arguments, permission denial, and handler errors all end the request at that handler. Selection uses the registry and the current command context before permission checks. A denial never falls through to a different handler with the same name. The command issuer receives the result as a private system reply. Invalid slash syntax, unknown commands, and ambiguity also produce private replies. Slash command packets are consumed at the final handler and never enter room chat, chat plugin events, or Relay host chat forwarding. Ingress and dispatch logs omit raw command arguments.
+
+For a signed-in player, an unknown command, malformed slash command, unknown source or command in a qualified name, or invalid command arguments receives a private reply directing them to `/help`. Include the correct usage when the command owner can provide it. An ambiguity reply includes the available qualified choices and points to `/help`. For example, `/roms` returns `Unknown command. Type /help to see available commands.` Registration and sign-in guidance takes precedence until authentication succeeds.
 
 ## Registration and conflicts
 
@@ -57,7 +67,7 @@ When a player successfully enters the battleroom and can send chat commands, Cas
 
 Use unqualified `/command` syntax in both entry messages. Include a command example only when it is available to the player and its unqualified name resolves to the intended handler. Avalon room help can show qualified plugin commands when needed to identify their handlers.
 
-Avalon sends its message after confirming room membership and notifies Cascade of the successful entry for the bound proxy session. Cascade uses that backend notification to send its message to the same player on the same session. Registration and identity binding alone do not trigger either message. Scope the notification to the room admission so replayed notifications do not repeat the tips. A new admission, including after a reconnect, gets fresh guidance. When the player connects directly to Avalon, Avalon sends its room guidance on its own. A delayed or failed guidance message never blocks room entry.
+Avalon confirms room membership and notifies Cascade of the successful entry for the bound proxy session. Each service sends its message once the player has both joined and signed in. If sign-in completes after room entry, send the messages for the room the player is still in. Cascade uses the backend notification to send its message to the same player on the same session. Registration and identity binding alone do not trigger either message. Scope the notification to the room admission so replayed notifications do not repeat the tips. A new admission, including after a reconnect, gets fresh guidance. When the player connects directly to Avalon, Avalon sends its room guidance on its own. A delayed or failed guidance message never blocks room entry.
 
 ## Available rooms in the battleroom
 
@@ -103,7 +113,10 @@ The first release of external room access requires stock client end-to-end verif
 | `/RaNk` with two matching Cascade plugins | The sender receives an ambiguity reply. No command runs. |
 | `/avalon.stats:rank` | Only the named Avalon plugin is eligible. |
 | `/rooms` registered as an Avalon built-in alias | The conflicting catalog fails validation before routing is enabled. |
-| `/missing`, `/avalon:missing`, or `/avalon::start` | The sender receives an error. No room chat or chat event is emitted. |
+| A signed-in player enters `/missing`, `/avalon:missing`, `/avalon::start`, or a valid command with invalid arguments | The sender receives a private error pointing to `/help`, with usage when available. No room chat or chat event is emitted. |
+| An unregistered player, a signed-out player, or a player with expired sign-in submits plain text, `/help`, `/rooms`, or an unknown command | The sender receives private registration and sign-in guidance. No chat, vote, or downstream command runs. |
+| A signed-out player submits `/login` or an available `/claim` | Cascade processes the account command privately. A failed attempt returns the applicable guidance. A successful sign-in enables chat and commands for subsequent input. |
+| A player enters a battleroom before signing in | Registration and sign-in guidance is available on chat input. The room and command tips arrive once sign-in succeeds and the player is still in the room. |
 | `.start`, `-start`, or `_start` in Headless or Relay chat | The text never invokes a command. |
 | A selected handler denies access or a selected plugin times out | The sender receives a private reply. No other handler executes. |
 | A selected handler receives arguments containing spaces or colons | The handler receives the original argument text. |
