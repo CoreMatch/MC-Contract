@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.8.0
+# Cascade Backend Contract v1.9.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -275,7 +275,8 @@ After proxy restart, the directory is rebuilt from backend snapshots.
 
 Cascade only uses a backend for public code or lobby routing when its
 snapshot reports `exactRoomBinding`. Cascade includes `expectedRoomCode`
-in the bind request. The backend rejects the bind if the connection cannot
+and `expectedRoomCreatedAt` in the bind request when the backend reports
+`exactRoomInstanceBinding`. This ties the route to a specific room instance. The backend rejects the bind if the connection cannot
 join the selected room. A backend with multiple rooms must advertise
 `roomSelection: preregister-query` before Cascade uses it for publication.
 Cascade sets the preregistration query to the exact room code on those routes.
@@ -378,6 +379,11 @@ errors must not expose tokens, certificates, or internal backend details.
   routing.
 
 ## Changelog
+
+### v1.8 → v1.9 (2026-12-09)
+
+Check the creation time for a published room at identity binding to reject
+a stale route when a room code has been reused.
 
 ### v1.7 → v1.8 (2026-12-09)
 

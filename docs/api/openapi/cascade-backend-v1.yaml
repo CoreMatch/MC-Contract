@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.8.0
+  version: 1.9.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -114,6 +114,13 @@ paths:
                   description: >-
                     Exact room selected by a published entry. Reject the bind
                     if this game session cannot join that room.
+                expectedRoomCreatedAt:
+                  type: string
+                  format: date-time
+                  description: >-
+                    Room creation time from the current room summary. A
+                    backend advertising exactRoomInstanceBinding rejects a
+                    mismatch even if the room code has been reused.
                 externalJoinType:
                   type: string
                   enum: [code, lobby]
@@ -503,6 +510,10 @@ components:
           type: boolean
           default: false
           description: The backend verifies expectedRoomCode when binding an identity.
+        exactRoomInstanceBinding:
+          type: boolean
+          default: false
+          description: The backend verifies the published room's creation time at identity binding.
         roomSelection:
           type: string
           enum: [preregister-query]

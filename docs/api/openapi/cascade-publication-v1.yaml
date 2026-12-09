@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Public Room Publication Adapter
-  version: 1.0.0
+  version: 1.1.0
   description: >-
     Control interface for a deployment's authorized Rusted Warfare lookup and
     lobby adapter. The adapter is responsible for integrating with the services
@@ -34,7 +34,9 @@ paths:
         Return success only when the returned code is usable by the stock
         client. Do not bind a code or either public target to a different
         logical room while a stale resolver answer or listing can reference
-        it. Retain a tombstone for such targets after deletion and expiry.
+        it. When roomCreatedAt is supplied, a recreated room is a different
+        room even when it has the same code and backend. Echo roomCreatedAt
+        in the lease only after securing a binding for that instance. Retain a tombstone for such targets after deletion and expiry.
         Both forms of publication must expire without renewal, even after a
         Cascade failure or an adapter restart.
       requestBody:
@@ -83,6 +85,10 @@ components:
       properties:
         backendId: { type: string, minLength: 1 }
         roomCode: { type: string, minLength: 1 }
+        roomCreatedAt:
+          type: string
+          format: date-time
+          description: Identifies this room instance together with its code and backend.
         codeTarget:
           type: string
           description: Public Cascade host and port for the stock client's code lookup.
@@ -109,6 +115,10 @@ components:
         listed:
           type: boolean
           description: Whether the lobby currently lists this room.
+        roomCreatedAt:
+          type: string
+          format: date-time
+          description: The creation time of the room instance this lease protects, when requested.
         expiresAt:
           type: string
           format: date-time
