@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.5.0
+# Cascade Backend Contract v1.6.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -260,6 +260,16 @@ routing and list aggregation. Snapshots are authoritative per backend; a room
 code claimed by multiple backends is a conflict and must not be routed.
 After proxy restart, the directory is rebuilt from backend snapshots.
 
+### Player-specific eligibility
+
+`POST /rooms/{code}/join-eligibility` checks the current room and player
+policy for an already bound player. Cascade sends `playerId` and
+`playerName` over its trusted backend connection. Use this read-only check
+for the in-game directory and again before sending a reconnect instruction.
+Exclude rooms whose eligibility cannot be confirmed. A positive result
+does not reserve capacity. The backend applies live admission on the new
+connection, including the engine and plugin admission hooks.
+
 ## Room mod manifest
 
 Since v1.3 the backend exposes the mod set of its game core so that
@@ -348,6 +358,10 @@ errors must not expose tokens, certificates, or internal backend details.
   routing.
 
 ## Changelog
+
+### v1.5 → v1.6 (2026-12-09)
+
+Add a read-only room discovery and admission policy check for a bound player.
 
 ### v1.4 → v1.5 (2026-12-09)
 

@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.5.0
+  version: 1.6.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -203,6 +203,51 @@ paths:
         "403":
           $ref: "#/components/responses/TrustForbidden"
         "409":
+          $ref: "#/components/responses/BackendError"
+  /rooms/{code}/join-eligibility:
+    post:
+      operationId: checkRoomJoinEligibility
+      summary: Check room discovery and current admission policy for one player
+      description: >-
+        Cascade sends the identity of a bound player. This is a read-only
+        check on the same trusted control plane used for identity binding.
+        True requires current discoverability, spare capacity, and eligibility
+        under Avalon room and player policy. The operation does not reserve
+        a place or execute player join hooks. The game connection still
+        applies live admission checks, including plugin admission.
+      parameters:
+        - $ref: "#/components/parameters/RoomCode"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerId, playerName]
+              properties:
+                playerId:
+                  type: string
+                  minLength: 1
+                playerName:
+                  type: string
+      responses:
+        "200":
+          description: The current eligibility decision for this player.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eligible]
+                properties:
+                  eligible:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BackendError"
+        "403":
+          $ref: "#/components/responses/TrustForbidden"
+        "404":
+          $ref: "#/components/responses/BackendError"
+        "503":
           $ref: "#/components/responses/BackendError"
   /rooms/{code}/settings:
     put:
