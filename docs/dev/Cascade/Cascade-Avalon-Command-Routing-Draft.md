@@ -52,12 +52,32 @@ When a player successfully enters the battleroom and can send chat commands, Cas
 
 | Sender | Required guidance | Example |
 | --- | --- | --- |
-| Cascade | Tell the player to start commands with `/` in chat and show available proxy navigation commands. | `Start chat commands with /. Use /rooms to list rooms or /goto <room-code> to switch rooms.` |
+| Cascade | Tell the player to start commands with `/` in chat. Show a short list of rooms they can join and how to switch rooms. | `Available rooms: MOD1 — Maps (3/8), PVP2 — Skirmish (5/10). Use /goto MOD1 to join or /rooms to see all available rooms.` |
 | Avalon | Show `/help` for commands available in the current room and how to use them. | `Use /help to see this room's commands and how to use them.` |
 
 Use unqualified `/command` syntax in both entry messages. Include a command example only when it is available to the player and its unqualified name resolves to the intended handler. Avalon room help can show qualified plugin commands when needed to identify their handlers.
 
 Avalon sends its message after confirming room membership and notifies Cascade of the successful entry for the bound proxy session. Cascade uses that backend notification to send its message to the same player on the same session. Registration and identity binding alone do not trigger either message. Scope the notification to the room admission so replayed notifications do not repeat the tips. A new admission, including after a reconnect, gets fresh guidance. When the player connects directly to Avalon, Avalon sends its room guidance on its own. A delayed or failed guidance message never blocks room entry.
+
+## Available rooms in the battleroom
+
+Cascade builds the entry list and `/rooms` from the same current directory view. List rooms whose metadata is fresh, whose backend and exact room route are healthy, and whose Avalon visibility and admission policy make them discoverable and joinable for that player. Exclude the current room, rooms that are full or closed to new players, and rooms that cannot be selected through `/goto`. Show the room title, `/goto` room code, and current player count and capacity. Sort consistently, show a short preview on entry, and let `/rooms` return the full current list. If no other room is currently available, say so in the entry message.
+
+`/goto` rechecks the selected room against current routing and admission state. An unknown, stale, or ambiguous room code returns a private error and keeps the player in the current room. Avalon still enforces admission when the new connection arrives, including capacity, passwords, permissions, and any applicable bans. Directory availability is a snapshot and does not reserve a slot.
+
+## Publishing rooms to the multiplayer lobby
+
+Cascade publishes eligible Avalon rooms to the Rusted Warfare multiplayer server list. Avalon owns the publication policy. It must explicitly delegate public listing to Cascade for the room, whether through a room setting or a server default applied to that room. Missing permission defaults to disabled. Avalon reports the room state and publication permission through the versioned backend contract. Cascade owns publication, updates, and removal for delegated rooms. Avalon suppresses its own UpList registration for the same room to avoid duplicate entries.
+
+Publish one listing per eligible room only after Cascade has a reachable public entry point that selects that exact room on a new connection. The listing includes the room name, capacity, current occupancy, join state, and public client connection target. The target must point to Cascade. A backend's existing jump port is sufficient when it selects exactly one room. Multiple rooms behind one backend require a room-specific public endpoint or a resolver that selects the room before normal backend routing. Selecting the listing in the stock client joins that room directly through Cascade, without entering the default battleroom first or typing `/goto`.
+
+Cascade updates listings as room state changes and withdraws them when Avalon revokes publication, the room is removed, or its metadata or route ceases to be usable. A listing may show a full or in-progress room as nonjoinable when the listing service can represent that state. Otherwise Cascade withdraws it until it accepts players again. A new connection through a published entry rechecks the current publication permission and exact room route. Loss of the external listing service does not affect the in-game directory or `/goto`. Stale listings must never redirect players into the default battleroom or a different room.
+
+## Direct Join room codes
+
+Cascade can issue a room code for the stock client's Multiplayer → Direct Join flow when an authorized listing or relay service supports code lookup. Register the code, or retain the service-issued code, so the client's lookup resolves to Cascade's public entry point for that exact room. The official client documents this flow for relay rooms. A Cascade `/goto` room code is an internal selector and can serve as a Direct Join code only when the client-facing resolver recognizes it. [Rusted Warfare changelog](https://corrodinggames.com/rusted_warfare_changelog)
+
+Show a Direct Join code only after registration succeeds and the public target is ready. Revoke it when the room is removed, its route becomes unusable, or Avalon revokes public publication. Keep codes bound to their original room for as long as a stale lookup can return them. If code lookup is unavailable for the deployment, players can still select the public listing or enter its public host and port in Direct Join. Both paths enter through Cascade and use Avalon's normal admission checks.
 
 ## Cutover and acceptance
 
@@ -77,8 +97,12 @@ Deploy command capability support to the participating Cascade and Avalon instan
 | A selected handler receives arguments containing spaces or colons | The handler receives the original argument text. |
 | A player joins a battleroom through Cascade | The player receives one private proxy tip and one private room tip after admission. Other players receive neither. |
 | A Cascade plugin registers `help` | The entry tip still shows `/help`, which reaches the Avalon built-in. The plugin's `help` requires its source prefix. |
+| One navigable room is open and another is full, stale, or private to other players | The entry message and `/rooms` show only the room available to the joining player. |
+| Avalon delegates public listing for a room with a ready public route | The listing service receives one entry owned by Cascade. A stock client selecting it reaches that exact room. |
+| Avalon revokes publication or the room's route disappears | Cascade removes the listing and revokes the Direct Join code. A stale listing or code cannot route to a different room. |
+| A Direct Join code is issued or the deployment has no code resolver | With a resolver, a stock client enters the exact room using the code. Without one, Cascade advertises the listing and public host and port when available. |
 | Registration completes before room entry, room entry is rejected, or an admission notification is repeated | Registration and rejection produce no entry tip. A repeated notification produces no duplicate tip. |
 | A player joins Avalon directly | The player receives the private Avalon room tip. |
 | The player lacks permission to start the match | The Avalon entry tip gives the help command and omits the start example. |
 
-The versioned wire definitions for command catalog compatibility, battleroom entry notification, and plugin invocation belong in the backend and plugin contracts when this draft is approved. The existing [backend control-plane contract](Cascade-Backend-v1.md) and [Cascade](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon](../../api/openapi/avalon-plugin-v1.yaml) plugin OpenAPI definitions describe the currently published interfaces.
+The versioned wire definitions for command catalog compatibility, battleroom entry notification, room visibility and public publication, and plugin invocation belong in the backend and plugin contracts when this draft is approved. The existing [backend control-plane contract](Cascade-Backend-v1.md) and [Cascade](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon](../../api/openapi/avalon-plugin-v1.yaml) plugin OpenAPI definitions describe the currently published interfaces.
