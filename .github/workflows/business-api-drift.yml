@@ -97,3 +97,6 @@ jobs:
         run: |
           bash scripts/check-cascade-plugin-event-drift.sh --self-test
           bash scripts/check-cascade-plugin-event-drift.sh
+
+      - name: Cascade and Avalon player command catalog
+        run: bash scripts/check-player-command-catalog.sh
