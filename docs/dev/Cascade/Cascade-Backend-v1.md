@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.3.0
+# Cascade Backend Contract v1.4.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -219,6 +219,8 @@ bound session fails with `SESSION_IDENTITY_CONFLICT`.
       "maxPlayers": 8,
       "players": 2,
       "inGame": false,
+      "chatDiscoverable": true,
+      "externalRoomAccess": "disabled",
       "ownerId": "game-player-uuid",
       "ownerName": "Host",
       "adminCount": 1,
@@ -231,6 +233,15 @@ bound session fails with `SESSION_IDENTITY_CONFLICT`.
 The `rooms` property is always an array, including when the backend owns no
 rooms. Each room snapshot item includes the legacy room-summary fields shown
 above; room detail responses also include a `members` array.
+
+Optional `chatDiscoverable` gives the backend's room-wide visibility policy
+for in-game discovery. An explicit false excludes the room. Normal admission
+checks still apply to each connection. Older backend snapshots can omit the
+field. Optional `externalRoomAccess` gives the effective policy for delegated
+publication. The values are `disabled`, `code-only`, and `code-and-lobby`.
+An omitted policy disables delegated publication. Both enabled policies require
+a registered Direct Join code and a usable public route to the exact room.
+Changing external access does not change the in-game visibility policy.
 
 The proxy polls every 5 seconds and uses the latest successful snapshot for
 routing and list aggregation. Snapshots are authoritative per backend; a room
@@ -325,6 +336,11 @@ errors must not expose tokens, certificates, or internal backend details.
   routing.
 
 ## Changelog
+
+### v1.3 → v1.4 (2026-12-09)
+
+Room summaries can report in-game discoverability and the effective external
+access policy as optional fields.
 
 ### v1.2.1 → v1.3 (2026-11-08)
 

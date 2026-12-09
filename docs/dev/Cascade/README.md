@@ -15,7 +15,7 @@ independently developed Rusted Warfare backend.
   repository is historical.
 - [`../../api/openapi/cascade-backend-v1.yaml`](../../api/openapi/cascade-backend-v1.yaml):
   OpenAPI 3.1 definition of the backend `/v1` control plane (`info.version`
-  tracks the contract version, currently `1.3.0`).
+  tracks the contract version, currently `1.4.0`).
 
 ## Counterpart implementations
 

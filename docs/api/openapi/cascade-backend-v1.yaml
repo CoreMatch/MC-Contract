@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.3.0
+  version: 1.4.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -358,6 +358,14 @@ components:
           type: integer
         inGame:
           type: boolean
+        chatDiscoverable:
+          type: boolean
+          description: Whether the room may appear in Cascade's in-game room directory. The value is independent of external access and does not grant admission.
+        externalRoomAccess:
+          type: string
+          enum: [disabled, code-only, code-and-lobby]
+          default: disabled
+          description: The effective Avalon policy for delegated room publication through Cascade. Publishing still requires a ready exact-room route and a registered Direct Join code.
         ownerId:
           type: string
         ownerName:
