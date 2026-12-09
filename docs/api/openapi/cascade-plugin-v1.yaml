@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Plugin Contract
-  version: 1.0.0
+  version: 1.1.0
   description: >-
     Versioned contract between the Cascade edge proxy (caller) and
     out-of-process plugins (HTTP servers). Mechanically isomorphic to the
@@ -26,6 +26,8 @@ info:
     file is the schema/endpoint registration. The management status endpoint
     that would expose plugin state (`GET /api/plugins`) is registered
     separately in `cascade-proxy.yaml` (contract-first until implemented).
+    v1.1.0 adds the optional player command capability and synchronous
+    command execution.
 servers:
   - url: http://127.0.0.1:9801/v1
     description: >-
@@ -37,6 +39,34 @@ security:
   - cascadeSignature: []
 
 paths:
+  /commands/execute:
+    post:
+      operationId: executePlayerCommand
+      summary: Run one command owned by this plugin
+      description: >-
+        The host signs the request after resolving command ownership. The
+        plugin signs the response using the same authentication scheme as
+        event delivery. The host applies its admission timeout cap and the
+        plugin's advertised processing budget. A request is sent at most once
+        per dispatch. Failure, timeout, denial, or invalid arguments leave
+        ownership with the selected plugin and end dispatch. The host sends
+        the result privately to the issuer and omits raw arguments from logs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlayerCommandRequest"
+      responses:
+        "200":
+          description: Signed command result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerCommandResult"
+        default:
+          description: Command execution failed. The host replies privately without retrying.
+
   /manifest:
     get:
       operationId: getManifest
@@ -190,6 +220,71 @@ components:
         the raw request body.
 
   schemas:
+    PlayerCommandCapability:
+      type: object
+      required: [version, commands]
+      properties:
+        version:
+          type: integer
+          const: 1
+        commands:
+          type: array
+          description: >-
+            Register the complete command set atomically. An empty array
+            withdraws it. Names and aliases must be unique within the source
+            under ASCII case-insensitive matching. The help name or alias is
+            available through its qualified source only.
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+                pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
+              aliases:
+                type: array
+                items:
+                  type: string
+                  pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
+
+    PlayerCommandRequest:
+      type: object
+      required: [version, requestId, command, arguments, playerId]
+      properties:
+        version:
+          type: integer
+          const: 1
+        requestId:
+          type: string
+          minLength: 1
+        command:
+          type: string
+          pattern: "^[a-z][a-z0-9_-]*$"
+          description: The primary registered name even if the player used an alias.
+        arguments:
+          type: string
+          description: Original text after the first command separator.
+        playerId:
+          type: string
+          minLength: 1
+        roomCode:
+          type: string
+          description: Current room code when available to the host.
+
+    PlayerCommandResult:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, invalid-arguments, denied, error]
+        reply:
+          type: string
+          description: Optional private player-facing result. Omit sensitive data.
+        usage:
+          type: string
+          description: Usage to show privately for invalid arguments when available.
+
     Manifest:
       type: object
       required: [schema, protocol, id, version, events]
@@ -228,6 +323,14 @@ components:
               veto:
                 type: boolean
                 default: false
+        commandCapability:
+          $ref: "#/components/schemas/PlayerCommandCapability"
+          description: >-
+            Optional command ownership. The operator sets commandPluginId in
+            the plugin entry to authorize registration under the configured
+            ID. The authenticated manifest ID must match the grant and be
+            unique on the host. The qualified source is cascade.<plugin-id>.
+            Without a grant, declarations confer no command ownership.
         timeoutMs:
           type: integer
           description: >-
