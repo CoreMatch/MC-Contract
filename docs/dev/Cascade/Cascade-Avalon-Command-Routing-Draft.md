@@ -61,27 +61,39 @@ Avalon sends its message after confirming room membership and notifies Cascade o
 
 ## Available rooms in the battleroom
 
-Cascade builds the entry list and `/rooms` from the same current directory view. List rooms whose metadata is fresh, whose backend and exact room route are healthy, and whose Avalon visibility and admission policy make them discoverable and joinable for that player. Exclude the current room, rooms that are full or closed to new players, and rooms that cannot be selected through `/goto`. Show the room title, `/goto` room code, and current player count and capacity. Sort consistently, show a short preview on entry, and let `/rooms` return the full current list. If no other room is currently available, say so in the entry message.
+Cascade builds the entry list and `/rooms` from the same current directory view. List rooms whose metadata is fresh, whose backend and exact room route are healthy, and whose Avalon visibility and admission policy make them discoverable and joinable for that player. Game chat discovery works independently of the room's Direct Join and official listing configuration, so eligible rooms without an official listing or Direct Join code also appear. Exclude the current room, rooms that are full or closed to new players, and rooms that cannot be selected through `/goto`. Show the room title, `/goto` room code, and current player count and capacity. Sort consistently, show a short preview on entry, and let `/rooms` return the full current list. If no other room is currently available, say so in the entry message.
 
 `/goto` rechecks the selected room against current routing and admission state. An unknown, stale, or ambiguous room code returns a private error and keeps the player in the current room. Avalon still enforces admission when the new connection arrives, including capacity, passwords, permissions, and any applicable bans. Directory availability is a snapshot and does not reserve a slot.
 
+## Avalon configuration for external room access
+
+Avalon can enable external room access through Cascade and set a server-wide default. A room setting overrides that default. With no permission at either level, external access through this feature is disabled. When Avalon enables access and leaves the mode unspecified, the room uses **Direct Join code only**. Avalon reports the effective policy and current room state through the versioned backend contract.
+
+| Effective policy | Direct Join short code | Official multiplayer lobby entry |
+| --- | --- | --- |
+| Disabled | — | — |
+| Code only (default when enabled) | Enabled | — |
+| Code and lobby entry | Enabled | Enabled |
+
+Cascade owns code registration, listing updates, and withdrawal for rooms delegated to it. Avalon suppresses its own UpList registration for those rooms, including code-only rooms. Both modes use the same exact-room Cascade route and Avalon's normal admission checks.
+
 ## Publishing rooms to the multiplayer lobby
 
-Cascade publishes eligible Avalon rooms to the Rusted Warfare multiplayer server list. Avalon owns the publication policy. It must explicitly delegate public listing to Cascade for the room, whether through a room setting or a server default applied to that room. Missing permission defaults to disabled. Avalon reports the room state and publication permission through the versioned backend contract. Cascade owns publication, updates, and removal for delegated rooms. Avalon suppresses its own UpList registration for the same room to avoid duplicate entries.
+Publish one listing per room configured for code and lobby entry. Publish only after its Direct Join code is registered and Cascade has a reachable public entry point that selects that exact room on a new connection. The listing includes the room name, capacity, current occupancy, join state, and public client connection target. The target must point to Cascade. A backend's existing jump port is sufficient when it selects exactly one room. Multiple rooms behind one backend require a room-specific public endpoint or a resolver that selects the room before normal backend routing. Selecting the listing in the stock client joins that room directly through Cascade, without entering the default battleroom first or typing `/goto`.
 
-Publish one listing per eligible room only after Cascade has a reachable public entry point that selects that exact room on a new connection. The listing includes the room name, capacity, current occupancy, join state, and public client connection target. The target must point to Cascade. A backend's existing jump port is sufficient when it selects exactly one room. Multiple rooms behind one backend require a room-specific public endpoint or a resolver that selects the room before normal backend routing. Selecting the listing in the stock client joins that room directly through Cascade, without entering the default battleroom first or typing `/goto`.
-
-Cascade updates listings as room state changes and withdraws them when Avalon revokes publication, the room is removed, or its metadata or route ceases to be usable. A listing may show a full or in-progress room as nonjoinable when the listing service can represent that state. Otherwise Cascade withdraws it until it accepts players again. A new connection through a published entry rechecks the current publication permission and exact room route. Loss of the external listing service does not affect the in-game directory or `/goto`. Stale listings must never redirect players into the default battleroom or a different room.
+Cascade updates listings as room state changes. Keep full rooms and in-progress rooms listed with their actual status and joinability when the listing service can represent both. Temporarily withdraw a nonjoinable room if the service cannot mark it as such. Changing a room from code and lobby entry to code only withdraws its listing while keeping its active short code. Disabling external access, removing the room, or losing a fresh and usable route removes both forms of external access. A new connection through a published entry rechecks the current mode and exact room route. Loss of the external listing service does not affect the in-game directory or `/goto`. Stale listings must never redirect players into the default battleroom or a different room.
 
 ## Direct Join room codes
 
-Cascade can issue a room code for the stock client's Multiplayer → Direct Join flow when an authorized listing or relay service supports code lookup. Register the code, or retain the service-issued code, so the client's lookup resolves to Cascade's public entry point for that exact room. The official client documents this flow for relay rooms. A Cascade `/goto` room code is an internal selector and can serve as a Direct Join code only when the client-facing resolver recognizes it. [Rusted Warfare changelog](https://corrodinggames.com/rusted_warfare_changelog)
+Cascade must provide a short code for the stock client's Multiplayer → Direct Join flow in both enabled modes. Register the code with an authorized lookup service supported by the stock client, or retain the code issued by that service, so the lookup resolves to Cascade's public entry point for that exact room. The official client documents this flow for relay rooms. A Cascade `/goto` room code is an internal selector and can serve as a Direct Join code only when the client-facing resolver recognizes it. [Rusted Warfare changelog](https://corrodinggames.com/rusted_warfare_changelog)
 
-Show a Direct Join code only after registration succeeds and the public target is ready. Revoke it when the room is removed, its route becomes unusable, or Avalon revokes public publication. Keep codes bound to their original room for as long as a stale lookup can return them. If code lookup is unavailable for the deployment, players can still select the public listing or enter its public host and port in Direct Join. Both paths enter through Cascade and use Avalon's normal admission checks.
+Show a Direct Join code only after registration succeeds and the public target is ready. Revoke it when the room is removed, its route becomes unusable, or Avalon disables external access. Keep codes bound to their original room for as long as a stale lookup can return them. A valid short code selects a room, and Avalon checks admission on each connection.
 
 ## Cutover and acceptance
 
 Deploy command capability support to the participating Cascade and Avalon instances before switching their shared player entry point. Enable the new route only for compatible Cascade–Avalon pairs. Update help text, console usage, command-bearing configuration, shortcuts, and scripts to use `/`. At cutover, `.`, `-`, `_`, `!`, and bare command words cease to act as command prefixes or forms at textual command entry points. In player chat, inputs such as `.start` follow the ordinary chat path. Preserve stock quick actions through their structured operation when available and verify their behavior in a real client during cutover testing.
+
+The first release of external room access requires stock client end-to-end verification for both enabled modes. Test joining by short code with the room absent from the official lobby, then test both clicking the official entry and typing the short code after enabling the listing for that room. Each path must reach the intended room through Cascade. A deployment without stock-client-compatible code lookup does not meet the release requirement.
 
 | Input or condition | Expected result |
 | --- | --- |
@@ -98,9 +110,12 @@ Deploy command capability support to the participating Cascade and Avalon instan
 | A player joins a battleroom through Cascade | The player receives one private proxy tip and one private room tip after admission. Other players receive neither. |
 | A Cascade plugin registers `help` | The entry tip still shows `/help`, which reaches the Avalon built-in. The plugin's `help` requires its source prefix. |
 | One navigable room is open and another is full, stale, or private to other players | The entry message and `/rooms` show only the room available to the joining player. |
-| Avalon delegates public listing for a room with a ready public route | The listing service receives one entry owned by Cascade. A stock client selecting it reaches that exact room. |
-| Avalon revokes publication or the room's route disappears | Cascade removes the listing and revokes the Direct Join code. A stale listing or code cannot route to a different room. |
-| A Direct Join code is issued or the deployment has no code resolver | With a resolver, a stock client enters the exact room using the code. Without one, Cascade advertises the listing and public host and port when available. |
+| An authorized player can join a room whose external access is disabled | The room appears in `/rooms` and can be joined via `/goto`. |
+| Avalon enables external access without selecting a mode | A stock client joins the exact room by short code and the official lobby has no entry for it. |
+| A room overrides the server's code-only default to enable the lobby entry | Cascade owns one official entry. A stock client can click the entry or type the short code to reach the exact room. |
+| A listed room fills up or starts a match | The listing shows its status and actual joinability when supported. Cascade temporarily withdraws the entry if it cannot represent the nonjoinable state. |
+| Avalon switches a listed room to code only | The listing is withdrawn and the original short code still reaches the room. |
+| Avalon disables external access or the room's route disappears | Cascade removes the listing and revokes the Direct Join code. A stale listing or code cannot route to a different room. |
 | Registration completes before room entry, room entry is rejected, or an admission notification is repeated | Registration and rejection produce no entry tip. A repeated notification produces no duplicate tip. |
 | A player joins Avalon directly | The player receives the private Avalon room tip. |
 | The player lacks permission to start the match | The Avalon entry tip gives the help command and omits the start example. |
