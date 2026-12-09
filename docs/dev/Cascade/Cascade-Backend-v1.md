@@ -285,7 +285,10 @@ Cascade sets the preregistration query to the exact room code on those routes.
 
 `POST /rooms/{code}/join-eligibility` checks the current room and player
 policy for an already bound player. Cascade sends `playerId` and
-`playerName` over its trusted backend connection. Use this read-only check
+`playerName` over its trusted backend connection. If the room snapshot
+includes its creation time, Cascade sends that value as
+`expectedRoomCreatedAt`. The backend returns `eligible: false` when the
+room has been replaced by another instance with the same code. Use this read-only check
 for the in-game directory and again before sending a reconnect instruction.
 Exclude rooms whose eligibility cannot be confirmed. A positive result
 does not reserve capacity. The backend applies live admission on the new

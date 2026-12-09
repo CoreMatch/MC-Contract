@@ -241,7 +241,9 @@ paths:
         Cascade sends the identity of a bound player. This is a read-only
         check on the same trusted control plane used for identity binding.
         True requires current discoverability, spare capacity, and eligibility
-        under Avalon room and player policy. The operation does not reserve
+        under Avalon room and player policy. When the request includes
+        expectedRoomCreatedAt, a different room instance is ineligible.
+        The operation does not reserve
         a place or execute player join hooks. The game connection still
         applies live admission checks, including plugin admission.
       parameters:
@@ -259,6 +261,10 @@ paths:
                   minLength: 1
                 playerName:
                   type: string
+                expectedRoomCreatedAt:
+                  type: string
+                  format: date-time
+                  description: Creation time of the room instance in the Cascade snapshot.
       responses:
         "200":
           description: The current eligibility decision for this player.
