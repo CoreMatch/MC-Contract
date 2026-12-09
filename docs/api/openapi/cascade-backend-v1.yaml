@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.7.0
+  version: 1.8.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -108,6 +108,18 @@ paths:
                   description: >-
                     Required when slash-only cutover is enabled. The backend
                     rejects an absent or different catalog before binding.
+                expectedRoomCode:
+                  type: string
+                  minLength: 1
+                  description: >-
+                    Exact room selected by a published entry. Reject the bind
+                    if this game session cannot join that room.
+                externalJoinType:
+                  type: string
+                  enum: [code, lobby]
+                  description: >-
+                    Required with expectedRoomCode. Recheck the room's current
+                    external access policy for this entry type.
       responses:
         "204":
           description: Identity bound, or an exact idempotent retry was accepted.
@@ -487,6 +499,16 @@ components:
         generatedAt:
           type: string
           format: date-time
+        exactRoomBinding:
+          type: boolean
+          default: false
+          description: The backend verifies expectedRoomCode when binding an identity.
+        roomSelection:
+          type: string
+          enum: [preregister-query]
+          description: >-
+            This multi-room backend selects the exact room from the game's
+            preregistration query. Reject an unknown query without a fallback.
         rooms:
           type: array
           items:

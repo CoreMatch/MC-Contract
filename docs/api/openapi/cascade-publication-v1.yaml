@@ -1,0 +1,115 @@
+openapi: 3.1.0
+info:
+  title: Cascade Public Room Publication Adapter
+  version: 1.0.0
+  description: >-
+    Control interface for a deployment's authorized Rusted Warfare lookup and
+    lobby adapter. The adapter is responsible for integrating with the services
+    recognized by the stock client.
+servers:
+  - url: https://publication.example.invalid/v1
+security:
+  - serviceToken: []
+paths:
+  /rooms/{publicationId}:
+    parameters:
+      - name: publicationId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+        description: Stable identity derived from the public Direct Join endpoint.
+    put:
+      operationId: renewRoomPublication
+      summary: Register or renew an exact public room route
+      description: >-
+        Authenticate the Cascade deployment before accepting an update. Verify
+        public TCP reachability and register the Direct Join code first.
+        Maintain a single stable code while the publication is active,
+        including during listing policy changes. Publish the separate lobby
+        target only after code registration succeeds. When the listing service
+        cannot represent a nonjoinable room, withdraw the listing. An empty
+        lobby target also withdraws the listing while retaining the code.
+        Return success only when the returned code is usable by the stock
+        client. Do not bind a code or either public target to a different
+        logical room while a stale resolver answer or listing can reference
+        it. Retain a tombstone for such targets after deletion and expiry.
+        Both forms of publication must expire without renewal, even after a
+        Cascade failure or an adapter restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomPublication"
+      responses:
+        "200":
+          description: Direct Join code registered and current lobby state reconciled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  data:
+                    $ref: "#/components/schemas/RoomLease"
+        "409":
+          description: The room identity or a reserved public target conflicts with an existing binding.
+        "503":
+          description: The target or an upstream publication service is unavailable.
+    delete:
+      operationId: withdrawRoomPublication
+      summary: Withdraw both forms of public room access
+      description: >-
+        Revoke the lookup and remove the lobby entry. Keep endpoint and code
+        tombstones until stale lookup and listing responses can no longer be
+        returned. This operation is idempotent.
+      responses:
+        "204":
+          description: Publication is absent.
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Level 2 deployment service token authorized for room publication.
+  schemas:
+    RoomPublication:
+      type: object
+      required: [backendId, roomCode, codeTarget, title, players, capacity, inGame, joinable, leaseSeconds]
+      properties:
+        backendId: { type: string, minLength: 1 }
+        roomCode: { type: string, minLength: 1 }
+        codeTarget:
+          type: string
+          description: Public Cascade host and port for the stock client's code lookup.
+        lobbyTarget:
+          type: string
+          description: Optional public Cascade host and port for a lobby entry.
+        title: { type: string }
+        players: { type: integer, minimum: 0 }
+        capacity: { type: integer, minimum: 1 }
+        inGame: { type: boolean }
+        joinable: { type: boolean }
+        leaseSeconds:
+          type: integer
+          minimum: 1
+          maximum: 30
+    RoomLease:
+      type: object
+      required: [directJoinCode, listed, expiresAt]
+      properties:
+        directJoinCode:
+          type: string
+          minLength: 1
+          description: The resolver-issued code recognized by the stock client.
+        listed:
+          type: boolean
+          description: Whether the lobby currently lists this room.
+        expiresAt:
+          type: string
+          format: date-time
+          description: The time by which both publication forms expire unless renewed.
