@@ -22,7 +22,7 @@ Player → Cascade built-ins → Cascade plugins → Avalon built-ins → Avalon
 ```
 
 1. Cascade inspects the chat message after binding the player identity. A built-in whose name or alias matches gets the first chance to execute an unqualified command.
-2. If no Cascade built-in matches, Cascade looks up the command in its plugin registry. One match selects the plugin. Multiple matches end resolution and return the matching qualified names the player can discover.
+2. If no Cascade built-in matches, Cascade looks up the command in its plugin registry among names eligible for unqualified lookup. One match selects the plugin. Multiple matches end resolution and return the matching qualified names the player can discover.
 3. If neither Cascade stage matches, Cascade sends the original command chat frame to the Avalon backend for the player's current session. Avalon resolves built-ins against the player's current room or Relay role.
 4. If no Avalon built-in matches, Avalon looks up the command in its plugin registry using the same single-match and ambiguity rules. The last stage returns an unknown-command reply when no handler matches.
 
@@ -38,6 +38,8 @@ Plugins register commands and aliases with their host during authenticated capab
 
 Different plugins may use the same name. A command in an earlier stage wins over the same name in a later stage. Multiple matches within the same plugin stage require qualification. For example, if two Cascade plugins register `rank`, `/rank` returns their qualified names and `/cascade.stats:rank` selects the `stats` plugin. If a Cascade plugin and an Avalon plugin both register `rank`, `/rank` reaches Cascade's plugin and `/avalon.stats:rank` selects Avalon's plugin. A plugin can use `start` under its own qualified source while `/avalon:start` always selects the Avalon built-in.
 
+The shared catalog reserves unqualified `help` for the Avalon built-in so the battleroom guidance works through Cascade. A plugin can register `help` as a command name or alias under its own source. That registration is eligible only for qualified lookup.
+
 ## Plugin invocation
 
 The plugin host resolves a registered owner before invoking it. A host sends the command name, preserved argument text, a request identifier, and the minimum authorized player and room context through the negotiated command capability. Hosts use their existing authenticated plugin channel and apply their command authorization and execution deadline. Existing chat observation and veto subscriptions do not grant command ownership.
@@ -50,10 +52,10 @@ When a player successfully enters the battleroom and can send chat commands, Cas
 
 | Sender | Required guidance | Example |
 | --- | --- | --- |
-| Cascade | Tell the player to start commands with `/` in chat. Show available proxy navigation commands and the qualified form for choosing a source. | `Type commands in chat with /. Use /cascade:rooms to list rooms or /cascade:goto <room-code> to switch rooms. Use /source:command to choose a command source.` |
-| Avalon | Show `/avalon:help` for commands available in the current room and how to use them. Include a room action example only when it is available to that player. | `Use /avalon:help for this room's commands. Room admins can use /avalon:start to start the match.` |
+| Cascade | Tell the player to start commands with `/` in chat and show available proxy navigation commands. | `Start chat commands with /. Use /rooms to list rooms or /goto <room-code> to switch rooms.` |
+| Avalon | Show `/help` for commands available in the current room and how to use them. | `Use /help to see this room's commands and how to use them.` |
 
-Render examples using registered command names. Omit unavailable navigation or room actions from the message. Avalon room help includes discoverable, available Avalon plugin commands with their qualified names. Either service may include a discoverable plugin command when it is useful on entry. Keep the message short and use qualified syntax for examples so that each command reaches its intended owner.
+Use unqualified `/command` syntax in both entry messages. Include a command example only when it is available to the player and its unqualified name resolves to the intended handler. Avalon room help can show qualified plugin commands when needed to identify their handlers.
 
 Avalon sends its message after confirming room membership and notifies Cascade of the successful entry for the bound proxy session. Cascade uses that backend notification to send its message to the same player on the same session. Registration and identity binding alone do not trigger either message. Scope the notification to the room admission so replayed notifications do not repeat the tips. A new admission, including after a reconnect, gets fresh guidance. When the player connects directly to Avalon, Avalon sends its room guidance on its own. A delayed or failed guidance message never blocks room entry.
 
@@ -74,6 +76,7 @@ Deploy command capability support to the participating Cascade and Avalon instan
 | A selected handler denies access or a selected plugin times out | The sender receives a private reply. No other handler executes. |
 | A selected handler receives arguments containing spaces or colons | The handler receives the original argument text. |
 | A player joins a battleroom through Cascade | The player receives one private proxy tip and one private room tip after admission. Other players receive neither. |
+| A Cascade plugin registers `help` | The entry tip still shows `/help`, which reaches the Avalon built-in. The plugin's `help` requires its source prefix. |
 | Registration completes before room entry, room entry is rejected, or an admission notification is repeated | Registration and rejection produce no entry tip. A repeated notification produces no duplicate tip. |
 | A player joins Avalon directly | The player receives the private Avalon room tip. |
 | The player lacks permission to start the match | The Avalon entry tip gives the help command and omits the start example. |
