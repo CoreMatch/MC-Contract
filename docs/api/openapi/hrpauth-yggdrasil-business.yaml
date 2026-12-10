@@ -469,8 +469,9 @@ paths:
 
         Decision tree on the resolved `mojang_uuid` (play first, bind later is
         the default; being unbound is NOT an error):
-          1. Already linked to an account: issue a session for that account
-             (idempotent by uuid).
+          1. Already linked to a profile: issue a session with that profile
+             selected (idempotent by uuid), including when it is not the
+             account default.
           2. Not linked: absorb the identity with the existing
              `POST /internal/proxy-register` decision tree — the SAME semantics
              WinnerProxy's hasJoined stage 3 uses (new cbh=0 pending-claim

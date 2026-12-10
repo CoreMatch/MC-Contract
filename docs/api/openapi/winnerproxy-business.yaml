@@ -47,8 +47,7 @@ paths:
         Query parameters are passed through verbatim to HA (standard
         `username` + `serverId`, plus any future HA-side parameters such as
         `ip`). Stage 1 asks HA; on a hit the HA profile is returned and
-        cached. Stage 2 asks Mojang (a cached positive Mojang answer from an
-        earlier attempt short-circuits straight to registration). Stage 3
+        cached. Stage 2 verifies the current join with Mojang. Stage 3
         proxy-registers the Mojang player in HA and returns the HA
         `profile_id` with the Mojang skin properties. A Mojang player whose
         username collides with a non-bindable HA account is rejected with
