@@ -18,6 +18,7 @@
 #   - MCA-Cascade                (Go library -> matchcorearena-business.yaml)
 #   - MatchCoreArena-MaintenanceView (Go ops console -> matchcorearena-business.yaml)
 #   - Cupbearer-WebUI (Go ops panel -> ha-cupbearer.yaml)
+#   - Armorial-MaintenanceView (Go credential workbench -> hrpauth-business.yaml)
 #   - Grail CLI + mirror client  (Go -> grail.yaml)
 #   - RW-Mod-Injector            (Java -> cascade-backend-v1.yaml mod surface)
 #   - Cascade plugin hub         (Go -> cascade-plugin-v1.yaml plugin endpoints)
@@ -81,6 +82,7 @@ GRAIL_DIR="$(resolve_repo "${GRAIL_REPO_DIR:-}" Grail GRAIL_REPO_DIR)"
 MCA_CASCADE_DIR="$(resolve_repo "${MCA_CASCADE_REPO_DIR:-}" MCA-Cascade MCA_CASCADE_REPO_DIR)"
 MCA_MAINTVIEW_DIR="$(resolve_repo "${MCA_MAINTVIEW_REPO_DIR:-}" MatchCoreArena-MaintenanceView MCA_MAINTVIEW_REPO_DIR)"
 HA_MAINTVIEW_DIR="$(resolve_repo "${HA_MAINTVIEW_REPO_DIR:-}" Cupbearer-WebUI HA_MAINTVIEW_REPO_DIR)"
+ARMORIAL_MAINTVIEW_DIR="$(resolve_repo "${ARMORIAL_MAINTVIEW_REPO_DIR:-}" Armorial-MaintenanceView ARMORIAL_MAINTVIEW_REPO_DIR)"
 RWMI_DIR="$(resolve_repo "${RWMI_REPO_DIR:-}" RW-Mod-Injector RWMI_REPO_DIR)"
 
 command -v gawk >/dev/null 2>&1 || fail "gawk is required"
@@ -116,6 +118,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     MCA_CASCADE_REPO_DIR="$MCA_CASCADE_DIR"
     MCA_MAINTVIEW_REPO_DIR="$MCA_MAINTVIEW_DIR"
     HA_MAINTVIEW_REPO_DIR="$HA_MAINTVIEW_DIR"
+    ARMORIAL_MAINTVIEW_REPO_DIR="$ARMORIAL_MAINTVIEW_DIR"
     RWMI_REPO_DIR="$RWMI_DIR"
   )
 
@@ -507,6 +510,20 @@ avalon_plugin_events="$(gawk 'match($0, /Event[A-Za-z]+[[:space:]]*=[[:space:]]*
 while IFS= read -r ev; do
   check_url "Avalon-plugin-client" POST "/events/$ev" "$tmpdir/avalon-plugin-paths.txt"
 done <<<"$avalon_plugin_events"
+
+# --- 17. Armorial-MaintenanceView (Go credential workbench -> HRPAuth admin API) ---
+# The workbench templates mirror the service-credential admin surface; the
+# literal and fmt.Sprintf paths in internal/logic are that surface. Free-form
+# operator paths are runtime input, not a declared consumer surface.
+armorial_mv_urls="$(
+  {
+    gawk 'match($0, /"(\/internal\/oauth\/[^"?]*)"/, m) { print m[1] }' "$ARMORIAL_MAINTVIEW_DIR"/internal/logic/*.go | sed -E 's#%[sd]#{param}#g'
+    grep -q '"/health"' "$ARMORIAL_MAINTVIEW_DIR"/internal/logic/workbench.go && echo "/health"
+  } | sort -u)"
+[[ -n "$armorial_mv_urls" ]] || fail "Armorial-MaintenanceView: extracted 0 admin URLs — refusing to pass silently"
+while IFS= read -r path; do
+  check_url "Armorial-MaintenanceView" "-" "$path" "$tmpdir/hrpauth-paths.txt"
+done <<<"$armorial_mv_urls"
 
 if [[ "$DRIFT_FOUND" -eq 1 ]]; then
   echo "Consumer URL drift detected."

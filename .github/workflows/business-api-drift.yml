@@ -50,6 +50,7 @@ jobs:
       - { name: Checkout MCA-Cascade, uses: actions/checkout@v7, with: { repository: CoreMatch/MCA-Cascade, path: MCA-Cascade } }
       - { name: Checkout MatchCoreArena-MaintenanceView, uses: actions/checkout@v7, with: { repository: CoreMatch/MatchCoreArena-MaintenanceView, path: MatchCoreArena-MaintenanceView } }
       - { name: Checkout Cupbearer-WebUI, uses: actions/checkout@v7, with: { repository: CoreMatch/Cupbearer-WebUI, path: Cupbearer-WebUI } }
+      - { name: Checkout Armorial-MaintenanceView, uses: actions/checkout@v7, with: { repository: CoreMatch/Armorial-MaintenanceView, path: Armorial-MaintenanceView } }
       - { name: Checkout RW-Mod-Injector, uses: actions/checkout@v7, with: { repository: CoreMatch/RW-Mod-Injector, path: RW-Mod-Injector } }
 
       - name: Set up Go
