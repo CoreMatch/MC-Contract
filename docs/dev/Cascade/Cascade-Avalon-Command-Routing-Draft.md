@@ -1,6 +1,6 @@
 # Cascade and Avalon Slash Command Routing
 
-**Status: Draft for review.** This specification defines the proposed player command contract shared by Cascade, Avalon, and their plugins.
+**Current release complete.** The shared player command contract, sign-in gate, private battleroom guidance, and in-game room navigation have shipped. Direct Join short codes and the dependent official lobby publishing flow are deferred.
 
 ## Command syntax
 
