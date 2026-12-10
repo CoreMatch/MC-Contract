@@ -225,6 +225,9 @@ and queues Avalon's private guidance once for that connection. Cascade uses
 the 204 to send its own private guidance. Retries for the same admission
 acknowledge it without queuing another message. A reconnect uses a new session
 and receives new guidance. Delivery is best effort and never delays admission.
+An optional `Cascade-Room-Code` response header on 204 identifies the admitted
+room. Cascade can pass that value as the current room for plugin commands on
+the same session.
 
 ## Room snapshot
 

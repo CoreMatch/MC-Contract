@@ -172,6 +172,12 @@ paths:
           description: The session exists and admission is still pending.
         "204":
           description: Admission is confirmed and private guidance has been queued for this admission.
+          headers:
+            Cascade-Room-Code:
+              description: Optional room code confirmed by the backend for the admitted session.
+              schema:
+                type: string
+                minLength: 1
         "400":
           $ref: "#/components/responses/BackendError"
         "403":
