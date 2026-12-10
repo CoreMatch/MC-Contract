@@ -1,0 +1,208 @@
+openapi: 3.1.0
+info:
+  title: BotBridge Service Interface
+  version: 1.0.0
+  description: Private, bidirectional HTTP interface for group bot integrations.
+paths:
+  /v1/messages:
+    post:
+      operationId: submitMessage
+      summary: Accept a proactive text message for delivery
+      description: >-
+        Service-to-bridge authentication. The group alias must be authorized for the authenticated producer.
+        An exact replay returns 200 and the existing message. An original acceptance returns 202 after persisting the message.
+      security: [{ ProducerBearer: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TextMessage' }
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+        '202': { $ref: '#/components/responses/Message' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429':
+          description: Admission limit reached
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/messages/{message_id}:
+    get:
+      operationId: getMessage
+      summary: Inspect a message owned by the authenticated producer
+      security: [{ ProducerBearer: [] }]
+      parameters:
+        - name: message_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/commands:
+    post:
+      operationId: handleCommand
+      summary: Handle a read-only command at a service integration
+      description: >-
+        This path is served by the integration. BotBridge sends one CloudEvent for each matched command.
+        All attempts share the same source and id. Integration implementations must tolerate replay.
+      security: [{ BridgeBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/cloudevents+json:
+            schema: { $ref: '#/components/schemas/CommandEvent' }
+      responses:
+        '200':
+          description: Reply to the originating group
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        required: [reply]
+                        properties:
+                          reply:
+                            type: object
+                            required: [text]
+                            properties:
+                              text: { $ref: '#/components/schemas/Text' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /healthz:
+    get:
+      operationId: getLiveness
+      summary: Check process liveness on the private listener
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Check whether the configured process can handle requests and delivery
+      responses:
+        '200': { $ref: '#/components/responses/Health' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    ProducerBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated private service credential scoped to producer and configured groups.
+    BridgeBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated private bridge credential scoped to the receiving service.
+  responses:
+    Message:
+      description: Current state of a durably accepted message
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data: { $ref: '#/components/schemas/MessageState' }
+    Health:
+      description: Current process status
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: { type: string, const: ok }
+    Error:
+      description: The request failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Destination:
+      type: string
+      pattern: '^[a-z][a-z0-9_-]{0,63}$'
+    Text:
+      type: string
+      minLength: 1
+      maxLength: 500
+      description: Plain text after trimming. Control characters except newline and QQ mention markup are rejected.
+    TextMessage:
+      type: object
+      additionalProperties: false
+      required: [destination, text]
+      properties:
+        destination: { $ref: '#/components/schemas/Destination' }
+        text: { $ref: '#/components/schemas/Text' }
+    CommandEvent:
+      type: object
+      required: [specversion, id, source, type, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, const: '1.0' }
+        id: { type: string, format: uuid }
+        source: { type: string, format: uri }
+        type: { type: string, const: org.corematch.botbridge.command.requested.v1 }
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, const: application/json }
+        data:
+          type: object
+          additionalProperties: false
+          required: [command, destination, locale]
+          properties:
+            command: { type: string, enum: [mc.status, ha.status] }
+            destination: { $ref: '#/components/schemas/Destination' }
+            locale: { type: string, const: zh-CN }
+    MessageState:
+      type: object
+      required: [message_id, status, created_at, updated_at]
+      properties:
+        message_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, sending, delivered, failed, unknown] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        failure_code:
+          type: string
+          enum: [delivery_denied, delivery_expired, delivery_rate_limited, delivery_unknown, delivery_rejected]
+    Meta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string, minLength: 1 }
+    Success:
+      type: object
+      required: [success, message, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        message: { type: string }
+        data: { type: object }
+        meta: { $ref: '#/components/schemas/Meta' }
+    Error:
+      type: object
+      required: [success, message, code, meta]
+      properties:
+        success: { type: boolean, const: false }
+        message: { type: string }
+        code: { type: string, pattern: '^[a-z][a-z0-9_]+$' }
+        meta: { $ref: '#/components/schemas/Meta' }

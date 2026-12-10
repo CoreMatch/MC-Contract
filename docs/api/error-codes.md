@@ -6,6 +6,15 @@ The following error codes are the stable registry for current Armorial business 
 |---|---|
 | `invalid_json_body` | JSON request body cannot be parsed |
 | `invalid_request` | General parameter error |
+| `botbridge_idempotency_conflict` | A producer reused the same idempotency key with a different message |
+| `botbridge_capacity_reached` | BotBridge cannot admit more work until its admission limit clears |
+| `botbridge_unavailable` | BotBridge storage or delivery readiness is unavailable |
+| `botbridge_message_not_found` | Message is missing or invisible to the authenticated producer |
+| `delivery_denied` | BotBridge provider explicitly denied the delivery |
+| `delivery_expired` | The queued message expired before delivery |
+| `delivery_rate_limited` | BotBridge exhausted permitted retries for a provider rate rejection |
+| `delivery_unknown` | BotBridge could not confirm the outcome of an attempted delivery |
+| `delivery_rejected` | The provider permanently rejected the delivery |
 | `distribution_disabled` | This Cupbearer instance has no enabled distribution node |
 | `distribution_origin_required` | Distribution version maintenance requires the top-level origin |
 | `distribution_version_not_found` | The requested version or version state does not exist on this distribution node |
