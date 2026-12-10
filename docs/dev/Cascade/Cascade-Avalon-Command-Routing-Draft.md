@@ -77,6 +77,8 @@ Cascade builds the entry list and `/rooms` from the same current directory view.
 
 ## Avalon configuration for external room access
 
+**Release hold.** Cascade Direct Join short codes and their acceptance tests are deferred until explicitly reactivated. Keep both external room access modes disabled in production. The lobby publication flow defined here depends on a registered short code, so it is deferred as well. In-game discovery and navigation via `/rooms` and `/goto` remain supported.
+
 Avalon can enable external room access through Cascade and set a server-wide default. A room setting overrides that default. With no permission at either level, external access through this feature is disabled. When Avalon enables access and leaves the mode unspecified, the room uses **Direct Join code only**. Avalon reports the effective policy and current room state through the versioned backend contract.
 
 | Effective policy | Direct Join short code | Official multiplayer lobby entry |
