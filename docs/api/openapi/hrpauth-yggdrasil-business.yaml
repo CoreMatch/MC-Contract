@@ -1,12 +1,16 @@
 openapi: 3.1.0
 info:
   title: HRPAuth Yggdrasil Business API
-  version: 1.3.0
+  version: 2.0.0
   description: >
     Unified specification for HRPAuth-Yggdrasil-API business interfaces
     (textures, game accounts, Mojang proxy, Microsoft-login mapping, and
-    contract-first lazy migration). Version 1.3.0 adds the implemented migration
-    commit, reconcile, and rollback surface consumed by Scribe.
+    contract-first lazy migration). Version 2.0.0 adopts Model B: premium
+    identity (mojang_uuid / mbe / skin_sync) lives on per-account game
+    profiles instead of the account row, accounts may hold several profiles
+    (capped by `yggdrasil.limits.max_profiles_per_account`, default 3), one
+    profile per account is the default (`is_default`), and the /player action
+    endpoints accept an optional `profile_id` targeting any owned profile.
 servers:
   - url: /
 paths:
@@ -26,8 +30,11 @@ paths:
       summary: Get current profile texture state for the authenticated account
       description: >
         Returns the caller's manageable Minecraft profiles and each profile's
-        currently active skin/cape bindings. This endpoint does not expose any
-        per-account texture library history.
+        currently active skin/cape bindings. Every profile entry carries
+        `id`, `name`, `model`, `is_default` and `textures`; exactly one
+        profile per account has `is_default = true` (the selected/default
+        profile — the others are marked `false`). This endpoint does not
+        expose any per-account texture library history.
       security:
         - BearerAuth: []
       responses:
@@ -35,25 +42,33 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
   /player/profile:
     get:
-      summary: Get the authenticated user's game profile
-      description: Uses the Armorial Core access token; returns null without creating a local account or profile when none exists.
+      summary: Get the authenticated user's default game profile
+      description: >
+        Uses the Armorial Core access token; returns the account's default
+        profile (`is_default = "yes"`, falling back to the earliest profile
+        when none is marked). Returns null without creating a local account or
+        profile when none exists.
       security:
         - BearerAuth: []
       responses:
         '200':
-          description: Existing profile, or null when the account has not created one
+          description: Existing default profile, or null when the account has no profiles
         '401': { $ref: '#/components/responses/Error' }
     post:
-      summary: Manually create the authenticated user's game profile
+      summary: Add a game profile to the authenticated user's account
       description: >
         Validates the Armorial Core access token and, only on this explicit
-        request, creates a missing local account mapping and profile atomically.
-        Creates at most one profile for the caller. The profile UUID may be
-        randomly generated, supplied by the caller, or looked up from a Mojang
-        username. It does not change accounts.mojang_uuid. Mojang username
-        lookup is public and does not verify ownership. Creation is rejected
-        when the UUID is already used by a local profile or linked to another
-        local account.
+        request, creates a missing local account mapping atomically with the
+        new profile. Model B: an account may hold several profiles, capped by
+        `yggdrasil.limits.max_profiles_per_account` (default 3; a negative
+        value disables the cap) — exceeding it answers
+        `403 profile_limit_exceeded`. The account's first profile is marked
+        `is_default = "yes"`; later ones are `is_default = "no"`. The profile
+        UUID may be randomly generated, supplied by the caller, or looked up
+        from a Mojang username. It does not bind any `mojang_uuid`. Mojang
+        username lookup is public and does not verify ownership. Creation is
+        rejected when the UUID is already used by a local profile or the name
+        collides with an existing profile.
       security:
         - BearerAuth: []
       requestBody:
@@ -73,13 +88,56 @@ paths:
                 username:
                   type: string
                   description: Required for mojang mode; a premium Minecraft username.
+                name:
+                  type: string
+                  description: >
+                    Optional profile display name for random/custom modes
+                    (valid Minecraft username characters, max 16); must be
+                    omitted in mojang mode. Profile names are globally unique,
+                    so extra profiles beyond the account's Core username
+                    require an explicit distinct name. Defaults to the caller's
+                    Core username when omitted (first profile only).
       responses:
         '201': { description: Profile created }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
+        '403':
+          description: '`profile_limit_exceeded` (per-account profile cap reached) / `profile_access_denied`'
         '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /player/profile/set-default:
+    post:
+      summary: Select the account's default profile
+      description: >
+        Marks the requested profile `is_default = "yes"` and every other
+        profile of the caller's account `is_default = "no"`. The default
+        profile is what `GET /player`, the Yggdrasil authenticate/refresh
+        session selection and the action endpoints without an explicit
+        `profile_id` operate on. Auth level: BearerAuth (Core or Yggdrasil
+        token), self-service only.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profile_id]
+              properties:
+                profile_id:
+                  type: string
+                  description: Profile UUID (32 hexadecimal characters, hyphens optional) owned by the caller's account.
+      responses:
+        '200':
+          description: >
+            Success; `data` is the updated player summary sourced from the new
+            default profile
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404':
+          description: '`profile_not_found` (the requested profile does not belong to this account)'
+        '500': { $ref: '#/components/responses/Error' }
   /texture/upload/{uuid}:
     post:
       summary: Upload and activate a texture for a specific profile
@@ -257,7 +315,9 @@ paths:
       summary: Get the game account summary for the authenticated user
       description: >
         Resolves the Armorial Core Bearer token to the local game account and
-        returns its summary fields.
+        returns its summary fields. The premium identity fields
+        (`profile_id`, `mbe`, `mojang_uuid`, `skin_sync`) are sourced from the
+        account's default profile.
       security:
         - BearerAuth: []
       responses:
@@ -276,67 +336,121 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
   /player/mojang-bind-enable:
     post:
-      summary: Enable the Mojang bind flow for the authenticated account
+      summary: Enable the Mojang bind flow on one of the caller's profiles
       description: >
-        Sets `mbe=true` and schedules a 15-minute automatic revert if the
-        binding is not completed. The window is completed when the player
-        joins the game with their Mojang account and the proxy registration
-        (`POST /internal/proxy-register`) collides with this account's
-        profile name: that request binds the Mojang UUID, resets `mbe=0`
-        and cancels the pending revert. If the window expires first, a
-        background sweep (30-second granularity) resets `mbe=0` while
-        `mojang_uuid` is still unset, and the player must enable the flow
-        again to retry. Accounts that already have a `mojang_uuid` are
-        returned unchanged (the flow cannot be re-enabled).
+        Sets `mbe=true` on the target profile (request `profile_id`, else the
+        account's default profile) and schedules a 15-minute automatic revert
+        if the binding is not completed. The window is completed when the
+        player joins the game with their Mojang account and the proxy
+        registration (`POST /internal/proxy-register`) collides with that
+        profile's name: the request binds the Mojang UUID onto the profile,
+        resets `mbe=0` and cancels the pending revert. If the window expires
+        first, a background sweep (30-second granularity) resets `mbe=0` while
+        the profile's `mojang_uuid` is still unset, and the player must enable
+        the flow again to retry. Profiles that already carry a `mojang_uuid`
+        are returned unchanged (the flow cannot be re-enabled). An unknown or
+        foreign `profile_id` answers `404 profile_not_found`.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_id:
+                  type: string
+                  description: Optional target profile UUID; defaults to the account's default profile.
       responses:
         '200':
-          description: Success; `data` is the updated player summary (`uid`, `account_id`, `mbe`, `mojang_uuid`, `cbh`, `skin_sync`)
+          description: Success; `data` is the updated player summary sourced from the target profile
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /player/mojang-bind-disable:
     post:
-      summary: Disable the Mojang bind flow for the authenticated account
-      description: Sets `mbe=false`.
+      summary: Disable the Mojang bind flow on one of the caller's profiles
+      description: >
+        Sets `mbe=false` on the target profile (request `profile_id`, else the
+        account's default profile) and cancels the pending automatic revert.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_id:
+                  type: string
+                  description: Optional target profile UUID; defaults to the account's default profile.
       responses:
         '200':
-          description: Success; `data` is the updated player summary (`uid`, `account_id`, `mbe`, `mojang_uuid`, `cbh`, `skin_sync`)
+          description: Success; `data` is the updated player summary sourced from the target profile
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /player/skin-sync-enable:
     post:
-      summary: Enable automatic official-skin sync for the authenticated account
+      summary: Enable automatic official-skin sync on one of the caller's profiles
       description: >
-        Sets `skin_sync=true` (the default state for all accounts). While
-        enabled, every Mojang bind completion (proxy-register mbe hit, new
-        proxy registration, claim, force-bind, `/register` with a
-        `mojang_uuid`) schedules an asynchronous mirror of the bound
-        account's official skin into the local profile textures, and a
-        failed or missing sync is retried on the next Yggdrasil login.
-        Skin sync never blocks or fails the bind itself. Enabling while a
-        `mojang_uuid` is already bound schedules a sync immediately, so the
-        endpoint doubles as a manual retry.
+        Sets `skin_sync=true` on the target profile (request `profile_id`,
+        else the account's default profile; the default state for all
+        profiles). While enabled, every Mojang bind completion on that
+        profile (proxy-register mbe hit, new proxy registration, claim,
+        force-bind, `/register` with a `mojang_uuid`) schedules an
+        asynchronous mirror of the bound account's official skin into the
+        profile textures, and a failed or missing sync is retried on the next
+        Yggdrasil login. Skin sync never blocks or fails the bind itself.
+        Enabling while the profile already carries a `mojang_uuid` schedules a
+        sync immediately, so the endpoint doubles as a manual retry.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_id:
+                  type: string
+                  description: Optional target profile UUID; defaults to the account's default profile.
       responses:
         '200':
-          description: Success; `data` is the updated player summary (`uid`, `account_id`, `mbe`, `mojang_uuid`, `cbh`, `skin_sync`)
+          description: Success; `data` is the updated player summary sourced from the target profile
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /player/skin-sync-disable:
     post:
-      summary: Disable automatic official-skin sync for the authenticated account
+      summary: Disable automatic official-skin sync on one of the caller's profiles
       description: >
-        Sets `skin_sync=false` and forgets the last successful sync state.
-        While disabled, binds and logins never touch the profile textures
-        (a manually uploaded skin is kept). Re-enabling syncs from the
-        official profile again.
+        Sets `skin_sync=false` on the target profile (request `profile_id`,
+        else the account's default profile) and forgets that profile's last
+        successful sync state. While disabled, binds and logins never touch
+        the profile textures (a manually uploaded skin is kept). Re-enabling
+        syncs from the official profile again.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_id:
+                  type: string
+                  description: Optional target profile UUID; defaults to the account's default profile.
       responses:
         '200':
-          description: Success; `data` is the updated player summary (`uid`, `account_id`, `mbe`, `mojang_uuid`, `cbh`, `skin_sync`)
+          description: Success; `data` is the updated player summary sourced from the target profile
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /authserver/microsoft:
     post:
       summary: Exchange a Minecraft Services access token for a Yggdrasil session
@@ -362,12 +476,12 @@ paths:
              WinnerProxy's hasJoined stage 3 uses (new cbh=0 pending-claim
              account / mbe-window completion when the name collides with an
              opted-in HA account / 409 collisions). The unique
-             `accounts.mojang_uuid` index is the single source of truth, so
+             `profiles.mojang_uuid` index is the single source of truth, so
              absorption here and server-side hasJoined absorption cannot
              produce two accounts. Issue a session for the resulting account.
         The client never participates in UUID generation: the in-game UUID is
         whatever the HA side generated at account registration; the exchange
-        only attaches `mojang_uuid`.
+        only attaches `mojang_uuid` to the resulting account's profile.
       requestBody:
         required: true
         content:
@@ -440,53 +554,75 @@ paths:
               properties:
                 mcAccessToken:
                   type: string
+                profile_id:
+                  type: string
+                  description: >
+                    Optional target profile UUID; defaults to the account's
+                    default profile. The verified `mojang_uuid` is written
+                    onto that profile.
       responses:
         '200':
           description: >
-            Success; `data` is the player summary (`uid`, `account_id`, `mbe`,
-            `mojang_uuid`, `cbh`, `skin_sync`) with `mojang_uuid` now set.
-            Idempotent when the same uuid is already bound to the caller.
+            Success; `data` is the player summary sourced from the bound
+            profile, with `mojang_uuid` now set. Idempotent when the same
+            uuid is already bound to the target profile.
         '400':
           description: >
             `invalid_request` / `minecraft_verification_failed` /
             `minecraft_profile_missing` / `minecraft_license_not_found`
         '401': { $ref: '#/components/responses/Error' }
+        '404':
+          description: '`profile_not_found` (the requested profile does not belong to this account)'
         '409':
           description: >
-            `mojang_uuid_already_bound` (the caller's account is bound to a
+            `mojang_uuid_already_bound` (the target profile is bound to a
             different uuid — unbind first) /
             `mojang_uuid_bound_to_another_account` (the uuid belongs to another
-            account — operator force-bind territory)
+            profile — operator force-bind territory)
         '502':
           description: Minecraft Services upstream unavailable during re-verification.
   /player/microsoft-unbind:
     post:
-      summary: Clear the caller's mojang_uuid binding
+      summary: Clear a profile's mojang_uuid binding
       description: >
         Auth level: BearerAuth, self-service only (same resolution as
-        microsoft-bind). Clears `accounts.mojang_uuid` of the caller's account.
-        Idempotent: unbinding an unbound account succeeds. Never deletes the
-        account or profile. Documented consequence surfaced by clients: after
-        unbinding, the next genuine login (client exchange) or server join
-        (WinnerProxy hasJoined) absorbs the player again as a fresh cbh=0
-        pending-claim account — same idempotent semantics, never two accounts
-        for the same uuid at the same time.
+        microsoft-bind). Clears `profiles.mojang_uuid` of the target profile
+        (optional body `profile_id`, falling back to the account's default
+        profile). Idempotent: unbinding an already-unbound profile succeeds.
+        Never deletes the account or profile. Documented consequence surfaced
+        by clients: after unbinding, the next genuine login (client exchange)
+        or server join (WinnerProxy hasJoined) absorbs the player again as a
+        fresh cbh=0 pending-claim account — same idempotent semantics, never
+        two live profiles bound to the same uuid at the same time.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_id:
+                  type: string
+                  description: Optional target profile UUID; defaults to the account's default profile.
       responses:
         '200':
-          description: Success; `data` is the player summary with `mojang_uuid` null.
+          description: Success; `data` is the player summary sourced from the unbound profile with `mojang_uuid` empty.
         '401': { $ref: '#/components/responses/Error' }
+        '404':
+          description: '`profile_not_found` (the requested profile does not belong to this account)'
   /register:
     post:
       summary: Create a game account for an existing HRPAuth Core user
       description: >
         Verifies the user's core credentials and creates the local game
-        account plus its first profile. Subject to login rate limiting.
-        When a `mojang_uuid` is supplied, the account starts with official
-        skin sync enabled (`skin_sync=1`): the bound account's official
-        skin is mirrored into the profile textures asynchronously; a
-        failure never blocks the registration.
+        account plus its first profile (marked `is_default = "yes"`). Subject
+        to login rate limiting. When a `mojang_uuid` is supplied, it is bound
+        onto that default profile and the profile starts with official skin
+        sync enabled (`skin_sync=1`): the bound account's official skin is
+        mirrored into the profile textures asynchronously; a failure never
+        blocks the registration.
       requestBody:
         required: true
         content:
@@ -516,34 +652,35 @@ paths:
         Authenticated via the `X-Internal-Key` header. Creates a
         proxy-registered account (`cbh=0`) used by proxy flows.
 
-        Username-collision decision tree (restored pre-split semantics):
+        Username-collision decision tree (restored pre-split semantics, with
+        Model B the identity fields living on profiles):
 
-        - `mojang_uuid` already linked to an account: idempotent success
+        - `mojang_uuid` already linked to a profile: idempotent success
           returning the existing account and profile.
-        - Username free: creates the proxy account (`cbh=0`).
-        - Username collides with an account that has no `mojang_uuid`:
-          with `mbe=1` (Mojang bind window open) the request completes the
-          bind flow instead of creating a new account — it sets
-          `mojang_uuid`, refreshes `last_sign_at`, resets `mbe=0` and
-          cancels the pending 15-minute revert, while `cbh`, `password`,
-          `core_user_id` and the profile are preserved and the supplied
-          `password` is discarded; it responds like a normal success with
-          the existing account's `account_id`/`profile_id`. With `mbe=0`
-          the request is rejected with `409 username_already_bound`
-          (HA accounts have priority; a Mojang player cannot take the
-          name).
-        - Username collides with an account already bound to a different
+        - Username free: creates the proxy account (`cbh=0`) with its profile.
+        - Username collides with a profile that has no `mojang_uuid`:
+          with `mbe=1` on that profile (Mojang bind window open) the request
+          completes the bind flow instead of creating a new account — it sets
+          `mojang_uuid` on the profile, refreshes the account's
+          `last_sign_at`, resets the profile's `mbe=0` and cancels the
+          pending 15-minute revert, while `cbh`, `password`, `core_user_id`
+          and the profile are preserved and the supplied `password` is
+          discarded; it responds like a normal success with the existing
+          account's `account_id`/`profile_id`. With `mbe=0` the request is
+          rejected with `409 username_already_bound` (HA accounts have
+          priority; a Mojang player cannot take the name).
+        - Username collides with a profile already bound to a different
           `mojang_uuid`: rejected with `409 username_already_bound`
           regardless of `mbe`.
 
         Official skin sync: every successful outcome (new proxy account,
-        mbe-window bind, idempotent return of an already-bound account)
+        mbe-window bind, idempotent return of an already-bound profile)
         schedules an asynchronous mirror of the bound `mojang_uuid`'s
-        official skin into the account's profile textures when that
-        account has `skin_sync=1` (the default). The sync is best-effort:
-        an unreachable Mojang API or a failed texture update never blocks
-        or fails the registration, and a missed sync is retried on the
-        next Yggdrasil login.
+        official skin into that profile's textures when the profile has
+        `skin_sync=1` (the default). The sync is best-effort: an unreachable
+        Mojang API or a failed texture update never blocks or fails the
+        registration, and a missed sync is retried on the next Yggdrasil
+        login for the session's selected profile.
       parameters:
         - $ref: '#/components/parameters/InternalKeyHeader'
       requestBody:
@@ -562,7 +699,7 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '409':
-          description: '`username_already_bound` (username collides with an account that is not in an open mbe bind window)'
+          description: '`username_already_bound` (username collides with a profile that is not in an open mbe bind window)'
         '500': { $ref: '#/components/responses/Error' }
   /internal/heartbeat:
     get:
@@ -585,11 +722,12 @@ paths:
         (email + bcrypt password, `verified=true`) through the core's
         `POST /internal/claim-user`, then links the core user to the game
         account and sets `cbh=1`. Email uniqueness is enforced against the
-        core user table by the core. The proxy account's `mojang_uuid` is
-        kept unchanged. If the claimed account carries a `mojang_uuid`
-        and has `skin_sync=1` (the default), the claim additionally
-        schedules the asynchronous official-skin mirror (best-effort; a
-        sync failure never blocks or fails the claim).
+        core user table by the core. The proxy account's profile keeps its
+        `mojang_uuid` and default-profile status unchanged. If the claimed
+        account's default profile carries a `mojang_uuid` and has
+        `skin_sync=1` (the default), the claim additionally schedules the
+        asynchronous official-skin mirror (best-effort; a sync failure never
+        blocks or fails the claim).
       security:
         - BearerAuth: []
       requestBody:
@@ -630,21 +768,22 @@ paths:
         `user.force-bind.as-service` scope (same authentication tier as
         `/admin/claim-user`; the former `manage_token` body field and the
         `manage.token` config item were retired on 2026-11-05). Transfers
-        `mojang_uuid` from the proxy-registered source account (`cbh=0`,
-        matched by game profile name) to the target account identified by
-        core email + password (verified through the core's
-        `POST /internal/verify-credentials`), then deletes the source
-        account together with its profiles, tokens and sessions. All
-        game-side writes happen in a single local transaction; the core
-        call is read-only. If the target core user has no game account yet,
-        one is created (`cbh=1`) as part of the same transaction. Called by
-        the Velocity plugin (`/ha forcebind`). Unknown target email and
-        wrong password are both reported as `403 invalid_credentials`
-        (merged relative to the legacy pre-split endpoint). After a
-        successful transfer, the target account's official-skin sync is
-        scheduled when it has `skin_sync=1` (the default) and a profile
-        to apply the textures to (best-effort; a sync failure never
-        blocks or fails the transfer).
+        the `mojang_uuid` carried by the proxy-registered source account's
+        profile (`cbh=0`, matched by game profile name) onto the target
+        account identified by core email + password (verified through the
+        core's `POST /internal/verify-credentials`) — onto the target's
+        default profile, provisioning a target account (`cbh=1`) and a
+        default profile in the same transaction when the target has none —
+        then deletes the source account together with its profiles, tokens
+        and sessions. All game-side writes happen in a single local
+        transaction; the core call is read-only. The source is deleted
+        before the uuid is written, so the unique `profiles.mojang_uuid`
+        index is never violated. Called by the Velocity plugin
+        (`/ha forcebind`). Unknown target email and wrong password are both
+        reported as `403 invalid_credentials` (merged relative to the legacy
+        pre-split endpoint). After a successful transfer, the receiving
+        profile's official-skin sync is scheduled when it has `skin_sync=1`
+        (best-effort; a sync failure never blocks or fails the transfer).
       security:
         - BearerAuth: []
       requestBody:
@@ -853,8 +992,11 @@ components:
       description: >
         Game account summary (HRPAuth-Yggdrasil-API
         services/player_service.go::PlayerInfo). Every field is always
-        present; `mojang_uuid` is an empty string while unbound.
-      required: [uid, account_id, mbe, mojang_uuid, cbh, skin_sync]
+        present; `mojang_uuid` is an empty string while unbound. `mbe`,
+        `mojang_uuid`, `profile_id` and `skin_sync` reflect the profile the
+        request selected (explicit `profile_id`) or, absent that, the
+        account's default profile.
+      required: [uid, account_id, profile_id, mbe, mojang_uuid, cbh, skin_sync]
       properties:
         uid:
           type: string
@@ -862,18 +1004,23 @@ components:
         account_id:
           type: integer
           description: Local game account row id (accounts.id)
+        profile_id:
+          type: string
+          description: >
+            Id of the profile this summary's premium identity is sourced from;
+            empty string when the account has no profile yet
         mbe:
           type: boolean
-          description: Whether the Mojang bind flow window is enabled
+          description: Whether the Mojang bind flow window is enabled on the source profile
         mojang_uuid:
           type: string
-          description: Bound Mojang UUID (32-hex); empty string when unbound
+          description: Mojang UUID bound to the source profile (32-hex); empty string when unbound
         cbh:
           type: boolean
           description: True when the account is claimed by a human (not a proxy bot)
         skin_sync:
           type: boolean
-          description: Whether the official Mojang skin is auto-synced after binds
+          description: Whether the source profile auto-syncs the official Mojang skin after binds
     Meta:
       type: object
       required: [request_id]

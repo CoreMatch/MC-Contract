@@ -48,6 +48,7 @@ The following error codes are the stable registry for current Armorial business 
 | `profile_access_denied` | No permission to access or modify profile |
 | `profile_already_exists` | A profile has already been created for this account (HRPAuth-Yggdrasil-API) |
 | `profile_uuid_conflict` | Requested profile UUID is already used by another local profile (HRPAuth-Yggdrasil-API) |
+| `profile_limit_exceeded` | `/player/profile` (HRPAuth-Yggdrasil-API): the account already carries the maximum number of profiles allowed by `yggdrasil.limits.max_profiles_per_account` (HTTP 403) |
 | `totp_secret_required` | TOTP secret missing |
 | `totp_not_configured` | TOTP not configured |
 | `invalid_passcode` | Incorrect TOTP passcode |
