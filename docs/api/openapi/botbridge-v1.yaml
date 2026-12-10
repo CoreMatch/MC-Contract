@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: BotBridge Service Interface
-  version: 1.0.0
-  description: Private, bidirectional HTTP interface for group bot integrations.
+  version: 1.1.0
+  description: HTTP interface for group bot integrations, Armorial account linking, and opt-in Minecraft chat.
 paths:
   /v1/messages:
     post:
@@ -89,6 +89,201 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /v1/bindings/claim:
+    post:
+      operationId: claimBinding
+      summary: Verify the signed-in Armorial account for a QQ binding request
+      description: >-
+        Public browser route with user authentication (level 1). The requesting QQ
+        sender must still confirm in the originating group. A later claim by the
+        same user replaces their previous confirmation for that ticket.
+      security: [{ ArmorialBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket]
+              properties:
+                ticket: { $ref: '#/components/schemas/BrowserTicket' }
+      responses:
+        '200':
+          description: Single-use QQ confirmation instruction data
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        required: [confirmation, username]
+                        properties:
+                          confirmation: { type: string, pattern: '^[A-Za-z0-9_-]{16}$' }
+                          username: { type: string }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/skin-previews/{id}.gif:
+    get:
+      operationId: getSkinPreview
+      summary: Download a short-lived looping GIF preview
+      description: >-
+        Public read (level 0) using the opaque preview link from QQ. Rendering
+        starts facing forward and loops through a full revolution. The link
+        expires after ten minutes or when it falls out of the bounded preview store.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/BrowserTicket' }
+      responses:
+        '200':
+          description: Animated GIF
+          content:
+            image/gif:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/chat/whispers:
+    post:
+      operationId: sendWhisper
+      summary: Queue a whisper from the linked Armorial user
+      description: >-
+        Public browser route with user authentication (level 1). The ticket
+        designates one online Minecraft player and is consumed on queue acceptance.
+        The body is passed to that player's game session only.
+      security: [{ ArmorialBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket, text]
+              properties:
+                ticket: { $ref: '#/components/schemas/BrowserTicket' }
+                text: { $ref: '#/components/schemas/ChatText' }
+      responses:
+        '202':
+          description: Whisper queued for the Minecraft relay
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        required: [status]
+                        properties:
+                          status: { type: string, const: queued }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/chat/{destination}/deliveries:
+    parameters: [{ $ref: '#/components/parameters/ChatDestination' }]
+    post:
+      operationId: takeChatDeliveries
+      summary: Report player presence and take queued in-game deliveries
+      description: >-
+        Private relay endpoint. Configure a single consumer for each group.
+        Polling takes up to 16 messages once, with a 15-second queue TTL.
+        The consumer delivers a whisper only to the exact targeted player
+        if still online. A dropped response can lose the returned batch.
+      security: [{ ChatBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [players]
+              properties:
+                players:
+                  type: array
+                  maxItems: 350
+                  items: { $ref: '#/components/schemas/MinecraftPlayerName' }
+      responses:
+        '200':
+          description: Batch of public shouts and targeted whispers ordered by enqueue time
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        required: [messages]
+                        properties:
+                          messages:
+                            type: array
+                            maxItems: 16
+                            items:
+                              type: object
+                              required: [id, sender, target, text]
+                              properties:
+                                id: { type: string, format: uuid }
+                                sender: { type: string }
+                                target:
+                                  oneOf:
+                                    - $ref: '#/components/schemas/MinecraftPlayerName'
+                                    - type: 'null'
+                                text: { $ref: '#/components/schemas/ChatText' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/chat/{destination}/messages:
+    parameters: [{ $ref: '#/components/parameters/ChatDestination' }]
+    post:
+      operationId: submitGameChat
+      summary: Queue an explicit Minecraft-to-QQ shout
+      description: >-
+        Private relay endpoint, available only for an enabled group.
+        The relay supplies the authenticated Minecraft player's name.
+        The active send expires after 15 seconds and is subject to the
+        shared per-group proactive delivery rate limit.
+      security: [{ ChatBearer: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [player, text]
+              properties:
+                player: { $ref: '#/components/schemas/MinecraftPlayerName' }
+                text: { $ref: '#/components/schemas/ChatText' }
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+        '202': { $ref: '#/components/responses/Message' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Error' }
   /healthz:
     get:
       operationId: getLiveness
@@ -103,7 +298,21 @@ paths:
         '200': { $ref: '#/components/responses/Health' }
         '503': { $ref: '#/components/responses/Error' }
 components:
+  parameters:
+    ChatDestination:
+      name: destination
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Destination' }
   securitySchemes:
+    ArmorialBearer:
+      type: http
+      scheme: bearer
+      description: Armorial user access token.
+    ChatBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated private credential scoped to one enabled group alias.
     ProducerBearer:
       type: http
       scheme: bearer
@@ -113,6 +322,13 @@ components:
       scheme: bearer
       description: Dedicated private bridge credential scoped to the receiving service.
   responses:
+    Throttled:
+      description: Chat rate or queue limit reached
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Message:
       description: Current state of a durably accepted message
       content:
@@ -141,6 +357,17 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    BrowserTicket:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{32}$'
+    ChatText:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: One line of plain text, without control characters or QQ mention markup.
+    MinecraftPlayerName:
+      type: string
+      pattern: '^[A-Za-z0-9_]{1,16}$'
     Destination:
       type: string
       pattern: '^[a-z][a-z0-9_-]{0,63}$'

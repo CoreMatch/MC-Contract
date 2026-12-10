@@ -10,6 +10,9 @@ The following error codes are the stable registry for current Armorial business 
 | `botbridge_capacity_reached` | BotBridge cannot admit more work until its admission limit clears |
 | `botbridge_unavailable` | BotBridge storage or delivery readiness is unavailable |
 | `botbridge_message_not_found` | Message is missing or invisible to the authenticated producer |
+| `botbridge_binding_expired` | The QQ binding ticket is no longer available |
+| `botbridge_whisper_expired` | The single-use whisper ticket expired or was consumed |
+| `botbridge_player_offline` | The target Minecraft player is outside the current online set |
 | `delivery_denied` | BotBridge provider explicitly denied the delivery |
 | `delivery_expired` | The queued message expired before delivery |
 | `delivery_rate_limited` | BotBridge exhausted permitted retries for a provider rate rejection |
