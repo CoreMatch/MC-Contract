@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vicar Service Interface
-  version: 1.2.0
+  version: 1.3.0
   description: >-
     HTTP interface for group bot integrations, Armorial account linking, and opt-in Minecraft chat.
     The v1 CloudEvent type and registered botbridge_* error codes are retained for compatibility.
@@ -141,6 +141,32 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/bindings/me:
+    delete:
+      operationId: unlinkOwnBinding
+      summary: Remove the signed-in Armorial account's QQ binding
+      description: >-
+        Public browser route with user authentication (level 1). Removes the
+        binding for the account identified by the bearer token on this bot
+        instance and invalidates its unused binding and whisper tickets.
+        Repeating the request after removal returns unlinked set to false.
+      security: [{ ArmorialBearer: [] }]
+      responses:
+        '200':
+          description: Whether this request removed a binding
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        required: [unlinked]
+                        properties:
+                          unlinked: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   /v1/skin-previews/{id}.gif:
     get:
