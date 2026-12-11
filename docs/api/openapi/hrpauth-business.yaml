@@ -2165,7 +2165,7 @@ components:
           description: Contribution identifier, unique within the SDK package
         surface:
           type: string
-          enum: [register.providers]
+          enum: [register.providers, dashboard.navigation]
           description: Host extension surface consumed by the generated frontend
         module:
           type: string
