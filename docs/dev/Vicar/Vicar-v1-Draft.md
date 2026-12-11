@@ -1,10 +1,10 @@
-# BotBridge v1 Specification Draft
+# Vicar v1 Specification Draft
 
 Status: v1 product scope agreed. The OpenAPI definition governs the HTTP wire interface upon publication. The current production contracts remain authoritative for existing HA endpoints.
 
 ## Product behavior
 
-BotBridge connects IM bots to server-side services through a platform-neutral command and notification interface. The first implementation uses one QQ Open Platform bot and one designated QQ group. Two independent integrations are part of the acceptance path: the Minecraft service role and the HA service role.
+Vicar connects IM bots to server-side services through a platform-neutral command and notification interface. The first implementation uses one QQ Open Platform bot and one designated QQ group. Two independent integrations are part of the acceptance path: the Minecraft service role and the HA service role.
 
 | Group input or server event | Owner | Group behavior |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Minecraft entry point reachability is the outcome of a Minecraft Java server-lis
 
 | Component | Responsibilities |
 | --- | --- |
-| BotBridge core | Command matching, explicit group-to-service authorization, request identity, durable outbound send state and platform-neutral service interface |
+| Vicar core | Command matching, explicit group-to-service authorization, request identity, durable outbound send state and platform-neutral service interface |
 | QQ group adapter | QQ gateway session, typed event mapping, reply context, active and passive sends, and mapping QQ failures to bridge outcomes |
 | Minecraft integration | Minecraft status probe, samples, transition detector and player-facing reply text |
 | HA integration | HA liveness and established business probes, dependency-aware summaries, transition detector and player-facing reply text |
@@ -68,13 +68,15 @@ All interface resources are HTTP/JSON with `/v1` versioning. Bridge API response
 
 ### Command callback
 
+Keep the CloudEvent source stable for existing deployments. The v1 event type retains its original identifier.
+
 Header `Authorization: Bearer <bridge-to-backend-secret>`. Media type `application/cloudevents+json`. A backend receives the exact command key and one authorized destination alias. It responds with a single localized text reply. The bridge owns the target and never accepts reply destination information in this response. Backends return `400` for unsupported command payloads and `401` for invalid credentials. Internal errors use the usual HA envelope. Callback execution is read-only and replay-safe. On a replay, returning a fresh status snapshot is allowed until the bridge durably records its chosen reply.
 
 ```json
 {
   "specversion": "1.0",
   "id": "dc47680e-eec6-5de6-9990-fa2247496806",
-  "source": "urn:botbridge:production",
+  "source": "urn:vicar:production",
   "type": "org.corematch.botbridge.command.requested.v1",
   "time": "2026-12-11T00:42:00+08:00",
   "datacontenttype": "application/json",
@@ -179,7 +181,7 @@ Both integrations record the last stable state and subsequent transitions locall
 
 Existing [Minecraft-QQBot](https://github.com/Minecraft-QQBot/BotServer), [mcqqbridge](https://github.com/Cookie222333/mcqqbridge) and [MinecraftServerBot-QQOfficial](https://github.com/xiaomeng2568/MinecraftServerBot-QQOfficial) inform chat routing, status and operator expectations. The reusable protocol and runtime pieces above cover this integration without adopting a bot product's player-chat, game-mutation or external management-panel assumptions. Satori offers portable bot entities and message operations. Its general event subscription does not define this spec's per-command dispatch, producer-scoped send acceptance or durable send semantics. Keep the first public surface small and reassess Satori for a second adapter if that adapter can reuse it. [Satori events](https://satori.chat/en-US/protocol/events.html)
 
-1. Publish BotBridge OpenAPI and shared error codes in MC-Contract. Create `CoreMatch/botbridge` as a public AGPL-3.0 repository. Implement the provider-free bridge and sample endpoints to exercise both directions through normal HTTP entry points.
+1. Publish Vicar OpenAPI and shared error codes in MC-Contract. Create `CoreMatch/Vicar` as a public AGPL-3.0 repository. Implement the provider-free bridge and sample endpoints to exercise both directions through normal HTTP entry points.
 2. Implement the QQ group adapter and replay redacted or synthetic fixtures. Verify that the selected live QQ app and test group can receive ordinary group messages and send active messages. Exercise the official app in that group.
 3. Implement the two host integration roles. Exercise a simulated Minecraft outage and one HA business-path degradation while liveness remains green. Check health, rate behavior and restarts. Live rollout uses the exact tested sources and credentials with the release documented for operators in the wiki.
 

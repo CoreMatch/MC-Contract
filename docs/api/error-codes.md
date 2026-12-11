@@ -7,16 +7,16 @@ The following error codes are the stable registry for current Armorial business 
 | `invalid_json_body` | JSON request body cannot be parsed |
 | `invalid_request` | General parameter error |
 | `botbridge_idempotency_conflict` | A producer reused the same idempotency key with a different message |
-| `botbridge_capacity_reached` | BotBridge cannot admit more work until its admission limit clears |
-| `botbridge_unavailable` | BotBridge storage or delivery readiness is unavailable |
+| `botbridge_capacity_reached` | Vicar cannot admit more work until its admission limit clears |
+| `botbridge_unavailable` | Vicar storage or delivery readiness is unavailable |
 | `botbridge_message_not_found` | Message is missing or invisible to the authenticated producer |
 | `botbridge_binding_expired` | The QQ binding ticket is no longer available |
 | `botbridge_whisper_expired` | The single-use whisper ticket expired or was consumed |
 | `botbridge_player_offline` | The target Minecraft player is outside the current online set |
-| `delivery_denied` | BotBridge provider explicitly denied the delivery |
+| `delivery_denied` | Vicar provider explicitly denied the delivery |
 | `delivery_expired` | The queued message expired before delivery |
-| `delivery_rate_limited` | BotBridge exhausted permitted retries for a provider rate rejection |
-| `delivery_unknown` | BotBridge could not confirm the outcome of an attempted delivery |
+| `delivery_rate_limited` | Vicar exhausted permitted retries for a provider rate rejection |
+| `delivery_unknown` | Vicar could not confirm the outcome of an attempted delivery |
 | `delivery_rejected` | The provider permanently rejected the delivery |
 | `distribution_disabled` | This Cupbearer instance has no enabled distribution node |
 | `distribution_origin_required` | Distribution version maintenance requires the top-level origin |

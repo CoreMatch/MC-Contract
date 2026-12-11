@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
-  title: BotBridge Service Interface
+  title: Vicar Service Interface
   version: 1.1.0
-  description: HTTP interface for group bot integrations, Armorial account linking, and opt-in Minecraft chat.
+  description: >-
+    HTTP interface for group bot integrations, Armorial account linking, and opt-in Minecraft chat.
+    The v1 CloudEvent type and registered botbridge_* error codes are retained for compatibility.
 paths:
   /v1/messages:
     post:
@@ -58,7 +60,7 @@ paths:
       operationId: handleCommand
       summary: Handle a read-only command at a service integration
       description: >-
-        This path is served by the integration. BotBridge sends one CloudEvent for each matched command.
+        This path is served by the integration. Vicar sends one CloudEvent for each matched command.
         All attempts share the same source and id. Integration implementations must tolerate replay.
       security: [{ BridgeBearer: [] }]
       requestBody:

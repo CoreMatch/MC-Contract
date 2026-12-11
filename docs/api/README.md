@@ -74,7 +74,7 @@ During the transition period, some success fields will be mirrored at the top le
 - `openapi/cupbearer-webui.yaml`: Cupbearer-WebUI ops panel — Armorial first-run surface (operation ledger, shared settings form, service selection, four-source import inspector). Not an Armorial business API: it uses the panel envelope `{"success", "message", "data"}` instead of the unified business format.
 - `openapi/avalon-plugin-v1.yaml`: Avalon out-of-process plugin contract (manifest + events)
 - `openapi/cascade-plugin-v1.yaml`: Cascade out-of-process plugin contract (manifest + events; isomorphic to the Avalon one, `cascade-plugin/v1` namespace, `X-Cascade-*` signature headers)
-- `openapi/botbridge-v1.yaml`: BotBridge service command callbacks, proactive message submission and delivery status
+- `openapi/vicar-v1.yaml`: Vicar service command callbacks, proactive message submission and delivery status
 - `error-codes.md`: Unified error code registry
 
 ## Anti-Drift
