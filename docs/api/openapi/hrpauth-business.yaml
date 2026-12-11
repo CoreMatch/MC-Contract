@@ -474,6 +474,7 @@ paths:
       description: >
         Authentication: Bearer access token, or an ops-level service token
         resolving another user. Idempotent read.
+        The response includes the account's `data.locale` (`zh-CN`, `en`, or null).
       security:
         - BearerAuth: []
       responses:
@@ -507,6 +508,27 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /user/locale:
+    put:
+      summary: Set the signed-in account's preferred language
+      description: Requires a first-party user Bearer token with `user.read`. Repeating the same selection is idempotent.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locale]
+              properties:
+                locale: { type: string, enum: [zh-CN, en] }
+      responses:
+        '200': { description: The unified success envelope contains the saved language in `data.locale`. }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /user/declare-email:
     post:
       summary: Declare email for a user (removed; deprecation confirmed)
@@ -1690,7 +1712,7 @@ paths:
           schema: { type: integer, minimum: 1 }
       responses:
         '200':
-          description: The unified success envelope contains the account UUID in `data.uuid`.
+          description: The unified success envelope contains the account UUID in `data.uuid` and the optional account preference in `data.locale` (`zh-CN`, `en`, or null).
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }

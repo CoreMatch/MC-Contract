@@ -414,7 +414,7 @@ components:
           properties:
             command: { type: string, enum: [mc.status, ha.status] }
             destination: { $ref: '#/components/schemas/Destination' }
-            locale: { type: string, const: zh-CN }
+            locale: { type: string, enum: [zh-CN, en] }
     MessageState:
       type: object
       required: [message_id, status, created_at, updated_at]
