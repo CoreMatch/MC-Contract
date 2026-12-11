@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vicar Service Interface
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     HTTP interface for group bot integrations, Armorial account linking, and opt-in Minecraft chat.
     The v1 CloudEvent type and registered botbridge_* error codes are retained for compatibility.
@@ -97,8 +97,9 @@ paths:
       summary: Verify the signed-in Armorial account for a QQ binding request
       description: >-
         Public browser route with user authentication (level 1). The requesting QQ
-        sender must still confirm in the originating group. A later claim by the
-        same user replaces their previous confirmation for that ticket.
+        sender must still confirm in the originating group before the binding
+        link expires. A later claim by the same user replaces their previous
+        confirmation for that ticket.
       security: [{ ArmorialBearer: [] }]
       requestBody:
         required: true
@@ -110,6 +111,10 @@ paths:
               required: [ticket]
               properties:
                 ticket: { $ref: '#/components/schemas/BrowserTicket' }
+                short_code:
+                  type: boolean
+                  default: false
+                  description: Request an eight-digit binding code and its expiry.
       responses:
         '200':
           description: Single-use QQ confirmation instruction data
@@ -123,8 +128,15 @@ paths:
                         type: object
                         required: [confirmation, username]
                         properties:
-                          confirmation: { type: string, pattern: '^[A-Za-z0-9_-]{16}$' }
+                          confirmation:
+                            type: string
+                            description: Eight decimal digits, including possible leading zeros, when short_code is true. Otherwise a legacy sixteen-character confirmation.
+                            pattern: '^(?:[0-9]{8}|[A-Za-z0-9_-]{16})$'
                           username: { type: string }
+                          expires_at:
+                            type: string
+                            format: date-time
+                            description: Binding deadline, included when short_code is true.
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
