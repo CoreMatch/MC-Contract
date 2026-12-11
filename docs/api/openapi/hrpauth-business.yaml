@@ -1677,6 +1677,25 @@ paths:
         '200':
           description: Success; `data` contains `uid`, `uuid`, `email`, `username`
         '404': { $ref: '#/components/responses/Error' }
+  /services/users/by-uid/{uid}:
+    get:
+      summary: Resolve an Armorial UID to its stable Core UUID
+      description: Requires an OAuth2 operations bearer with the `ops.users.read` scope.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: uid
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The unified success envelope contains the account UUID in `data.uuid`.
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /services/hook:
     post:
       summary: Register webhook hook rules for a registered service

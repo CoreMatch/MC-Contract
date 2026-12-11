@@ -711,6 +711,28 @@ paths:
       responses:
         '200': { description: Success }
         '401': { $ref: '#/components/responses/Error' }
+  /admin/default-profile/{uuid}:
+    get:
+      summary: Read the current default Minecraft profile for a Core user
+      description: >-
+        Requires an OAuth2 service bearer with the `ops.users.read` scope.
+        This read uses the same default selection as `GET /player/profile`.
+        Vicar calls it when generating a skin preview for an already-linked QQ account.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: uuid
+          required: true
+          schema: { type: string, pattern: '^[0-9a-fA-F]{32}$' }
+          description: Core user UUID.
+      responses:
+        '200':
+          description: The unified success envelope contains a profile in `data.profile`, or null if the user has no Minecraft profile.
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /admin/claim-user:
     post:
       summary: Claim a proxy-registered game account (plugin self-service)
