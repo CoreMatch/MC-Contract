@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.16.0
+  version: 1.17.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -753,7 +753,7 @@ paths:
                   additionalProperties: { type: string }
                   description: |
                     project -> 显式登记的产物版本。为空表示各 grail 项目按当前全局发布通道
-                    解析最新版本;指定版本时按该固定版本部署。
+                    解析最新版本;指定 Grail 版本时从该项目的有效渠道解析固定版本，且不跨渠道回退。
                 dry_run: { type: boolean }
                 auto_rollback_on_fail: { type: boolean }
       responses:
@@ -794,6 +794,57 @@ paths:
           description: A run is already in progress
         '503':
           description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/panel/projects:
+    post:
+      summary: Remove or re-enable a Cupbearer-managed panel project
+      description: >
+        Removal requires the panel project ID and refuses when an active project
+        has a required dependency on the target. Cupbearer records retirement
+        before calling the local plugin. The plugin verifies ownership, stops
+        the service and removes its panel registration while preserving releases
+        and application data. An interrupted panel removal can be retried. An
+        explicit enable clears retirement so a subsequent deploy can recreate
+        the project. This route requires the deploy token.
+      security:
+        - deployToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, action]
+              properties:
+                project: { type: string }
+                action: { type: string, enum: [enable, remove] }
+                panel_id:
+                  type: integer
+                  minimum: 1
+                  description: Required for remove.
+      responses:
+        '200':
+          description: The project was removed, already absent, or enabled for deployment.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          project: { type: string }
+                          outcome: { type: string, enum: [removed, absent, enabled] }
+        '400':
+          description: Invalid request, dependency or ownership conflict, or panel operation failed
+        '401':
+          description: Invalid or missing deploy token
+        '409':
+          description: A deployment run is in progress
+        '503':
+          description: Orchestration disabled or deploy token unconfigured
 
   /api/v1/deploy/rollback:
     post:
