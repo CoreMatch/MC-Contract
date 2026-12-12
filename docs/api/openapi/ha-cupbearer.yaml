@@ -838,11 +838,11 @@ paths:
                           project: { type: string }
                           outcome: { type: string, enum: [removed, absent, enabled] }
         '400':
-          description: Invalid request, dependency or ownership conflict, or panel operation failed
+          description: Invalid request, dependency or ownership conflict, or panel operation failed (`panel_project_invalid_request` or `panel_project_operation_failed`)
         '401':
           description: Invalid or missing deploy token
         '409':
-          description: A deployment run is in progress
+          description: A deployment run is in progress (`panel_project_busy`)
         '503':
           description: Orchestration disabled or deploy token unconfigured
 
