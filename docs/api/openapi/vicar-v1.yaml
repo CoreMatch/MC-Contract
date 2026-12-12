@@ -94,9 +94,9 @@ paths:
   /v1/bindings/claim:
     post:
       operationId: claimBinding
-      summary: Verify the signed-in Armorial account for a QQ binding request
+      summary: Verify the signed-in Armorial account for a bot account binding request
       description: >-
-        Public browser route with user authentication (level 1). The requesting QQ
+        Public browser route with user authentication (level 1). The requesting platform
         sender must still confirm in the originating group before the binding
         link expires. A later claim by the same user replaces their previous
         confirmation for that ticket.
@@ -117,7 +117,7 @@ paths:
                   description: Request an eight-digit binding code and its expiry.
       responses:
         '200':
-          description: Single-use QQ confirmation instruction data
+          description: Single-use group confirmation instruction data
           content:
             application/json:
               schema:
@@ -145,7 +145,7 @@ paths:
   /v1/bindings/me:
     delete:
       operationId: unlinkOwnBinding
-      summary: Remove the signed-in Armorial account's QQ binding
+      summary: Remove the signed-in Armorial account's binding on this bot
       description: >-
         Public browser route with user authentication (level 1). Removes the
         binding for the account identified by the bearer token on this bot
@@ -173,7 +173,7 @@ paths:
       operationId: getSkinPreview
       summary: Download a short-lived looping GIF preview
       description: >-
-        Public read (level 0) using the opaque preview link from QQ. Rendering
+        Public read (level 0) using the opaque preview link from the bot. Rendering
         starts facing forward and loops through a full revolution. The link
         expires after ten minutes or when it falls out of the bounded preview store.
       parameters:
@@ -291,7 +291,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/ChatDestination' }]
     post:
       operationId: submitGameChat
-      summary: Queue an explicit Minecraft-to-QQ shout
+      summary: Queue an explicit Minecraft-to-group shout
       description: >-
         Private relay endpoint, available only for an enabled group.
         The relay supplies the authenticated Minecraft player's name.
