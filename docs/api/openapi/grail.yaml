@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grail API
-  version: 0.2.0
+  version: 0.3.0
   description: >
     Contract for Grail, the HA ecosystem's artifact distribution upstream:
     an origin plus tiered pull-only mirrors, publishing signed artifacts
@@ -57,6 +57,18 @@ info:
     schema was simply missing the field. The surface is implemented inside
     Cupbearer (`internal/distribution`), which is where the drift check reads
     it; the standalone Grail node repository is an archived snapshot.
+
+    0.3.0 (2026-12-14): delivery records (交付版本). `POST /v1/deliveries`
+    registers a delivery manifest on the origin, which assigns `seq` /
+    `issuer` and signs the payload with the ROOT key, so mirrors and deploy
+    instances verify a delivery with the root public key they already pin.
+    `GET /v1/deliveries` lists summaries newest-first and
+    `GET /v1/deliveries/{delivery}` returns the signed envelope; both accept
+    read credentials or a registered node identity (a delivery spans
+    channels, so channel scopes do not apply). `SyncChanges` gains the
+    optional `deliveries` array so mirrors make deliveries visible; an
+    upstream that omits the field stays valid. Every pre-existing path and
+    schema is unchanged.
 servers:
   - url: /
 
@@ -450,6 +462,108 @@ paths:
         '401':
           description: Missing or invalid node identity
 
+  /v1/deliveries:
+    post:
+      summary: Submit a delivery record (origin only)
+      description: >
+        Registers one delivery record (交付版本). The origin assigns the
+        monotonic `seq`, records the `issuer` (the name of the publish token
+        that submitted it), signs the manifest with the ROOT key and stores
+        it content-addressed by `delivery_id`. Because the payload is signed
+        by the root key, mirrors and deploy instances verify a delivery with
+        the root public key they already pin — no project key and no
+        per-delivery key exchange.
+
+        Idempotent by `delivery_id`: an identical resubmission (same
+        caller-supplied content) answers 200 with the stored envelope; the
+        same `delivery_id` with different content answers 409. Validation
+        (400): `delivery_id` must match `[A-Za-z0-9._-]{1,128}`,
+        `environment` must be non-empty, at least one service is required,
+        every service artifact `digest` must be `sha256:<64hex>` and
+        `service_id` values must be unique.
+
+        Auth: origin only (403 on a mirror) plus a publish token; a delivery
+        spans channels, so any configured publish token is accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitDeliveryRequest' }
+      responses:
+        '201':
+          description: Delivery created (signed envelope returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '200':
+          description: Identical retry (the stored envelope is returned unchanged)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400':
+          description: Validation failure
+        '401':
+          description: Missing or invalid publish token
+        '403':
+          description: Not the origin (mirrors never serve this endpoint)
+        '409':
+          description: Same delivery_id with different content
+    get:
+      summary: List delivery records (newest first)
+      description: >
+        Returns delivery summaries ordered by `seq` descending plus the
+        `cursor` to use as the next `since`. `since` is a forward cursor:
+        only deliveries with a `seq` greater than it are returned (empty =
+        from the beginning). `limit` bounds the batch (default 50; values
+        outside 1-500 fall back to the default). `cursor` is the highest
+        `seq` in the batch, or the submitted `since` when nothing is newer.
+
+        Auth: read credentials or a registered node identity. A delivery
+        spans channels, so any read token and any registered node identity
+        are accepted (channel scopes do not apply).
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Delivery summaries plus cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryList' }
+        '401':
+          description: Missing or invalid read credentials or node identity
+
+  /v1/deliveries/{delivery}:
+    get:
+      summary: Fetch one signed delivery envelope
+      description: >
+        Returns the signed delivery envelope exactly as stored; verifiers
+        hash the `payload` bytes as-is and never re-serialize. Auth: read
+        credentials or a registered node identity.
+      parameters:
+        - name: delivery
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Signed delivery envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        '400':
+          description: Malformed delivery id
+        '401':
+          description: Missing or invalid read credentials or node identity
+        '404':
+          description: Unknown delivery
+
   /v1/admin/projects:
     post:
       summary: Register a project (origin only)
@@ -728,10 +842,209 @@ components:
         manifests:
           type: array
           items: { $ref: '#/components/schemas/Envelope' }
+        deliveries:
+          type: array
+          description: >
+            Signed delivery envelopes (root-signed) newer than the cursor.
+            Optional: an upstream that predates the delivery surface omits
+            the field entirely and the batch stays valid.
+          items: { $ref: '#/components/schemas/Envelope' }
         removed:
           type: array
           items: { $ref: '#/components/schemas/VersionRef' }
       required: [cursor, tier, manifests]
+
+    DeliveryManifest:
+      type: object
+      description: >
+        Root-signed payload of one delivery record (交付版本). `seq` and
+        `issuer` are assigned by the origin; every other field is supplied by
+        the submitter. This JSON shape is the cross-repo contract: the
+        publisher CLI and the deploy instances are written against exactly
+        these field names.
+      properties:
+        delivery_id:
+          type: string
+          description: 'Caller-generated, retryable; `[A-Za-z0-9._-]{1,128}`.'
+        seq: { type: integer, description: Origin-assigned monotonic sequence. }
+        issuer: { type: string, description: Publish token name that submitted it. }
+        issued_at: { type: string, format: date-time }
+        environment: { type: string, description: Target environment name or selector. }
+        env_manifest: { $ref: '#/components/schemas/DeliveryEnvManifest' }
+        services:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryService' }
+        migrations:
+          type: array
+          items: { $ref: '#/components/schemas/MigrationIntent' }
+        constraints: { $ref: '#/components/schemas/DeployConstraints' }
+      required: [delivery_id, seq, issuer, issued_at, environment, env_manifest, services, migrations, constraints]
+
+    DeliveryEnvManifest:
+      type: object
+      description: The environment manifest this delivery was planned against.
+      properties:
+        path: { type: string }
+        revision: { type: string }
+        digest: { type: string, description: 'sha256:<64hex>' }
+      required: [path, revision, digest]
+
+    DeliveryService:
+      type: object
+      description: One service the delivery carries.
+      properties:
+        service_id:
+          type: string
+          description: >
+            Stable service id — NOT the git repository name and NOT the panel
+            display name.
+        git_repo: { type: string }
+        panel_name: { type: string }
+        commit: { type: string }
+        artifact: { $ref: '#/components/schemas/DeliveryArtifact' }
+        desired: { $ref: '#/components/schemas/DeliveryDesiredState' }
+      required: [service_id, git_repo, panel_name, commit, artifact, desired]
+
+    DeliveryArtifact:
+      type: object
+      description: The pinned artifact the service is delivered from.
+      properties:
+        project: { type: string }
+        channel: { type: string }
+        version: { type: string }
+        platform: { type: string }
+        resource: { type: string }
+        digest: { type: string, description: 'sha256:<64hex>' }
+        size: { type: integer }
+      required: [project, channel, version, platform, resource, digest, size]
+
+    DeliveryDesiredState:
+      type: object
+      description: The state the delivery wants this service to end up in.
+      properties:
+        manager: { type: string, description: '`tinyvisor` | `aapanel`.' }
+        install_root: { type: string }
+        work_dir: { type: string }
+        binary_name: { type: string }
+        ports:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryPort' }
+        domains:
+          type: array
+          items: { type: string }
+        depends_on:
+          type: array
+          items: { type: string }
+          description: service_id list.
+        health: { $ref: '#/components/schemas/DeliveryHealth' }
+        config_refs:
+          type: array
+          items: { type: string }
+      required: [manager, install_root, work_dir, binary_name, health]
+
+    DeliveryPort:
+      type: object
+      properties:
+        name: { type: string }
+        port: { type: integer }
+      required: [name, port]
+
+    DeliveryHealth:
+      type: object
+      properties:
+        kind: { type: string, description: '`http` | `tcp`.' }
+        target: { type: string }
+        expect_status: { type: integer }
+      required: [kind, target, expect_status]
+
+    MigrationIntent:
+      type: object
+      description: One declared data/topology migration the delivery implies.
+      properties:
+        kind: { type: string, description: '`rename` | `split` | `merge` | `retire`.' }
+        from:
+          type: array
+          items: { type: string }
+        to:
+          type: array
+          items: { type: string }
+        preconditions:
+          type: array
+          items: { type: string }
+        cutover:
+          type: array
+          items: { type: string }
+        retire_when: { type: string }
+        data_handling: { type: string }
+        recovery: { type: string }
+      required: [kind, retire_when, data_handling, recovery]
+
+    DeployConstraints:
+      type: object
+      description: What the delivery demands of whoever applies it.
+      properties:
+        baseline: { type: string }
+        change_scope:
+          type: array
+          items: { type: string }
+          description: '`binary` | `topology` | `data`.'
+        required_capabilities:
+          type: array
+          items: { type: string }
+          description: '`read` | `create` | `modify` | `stop` | `start` | `retire` | `recover`.'
+        verification:
+          type: array
+          items: { type: string }
+        approval_required: { type: boolean }
+      required: [baseline, approval_required]
+
+    SubmitDeliveryRequest:
+      type: object
+      description: >
+        Request body of POST /v1/deliveries: `DeliveryManifest` minus the
+        server-assigned `seq` and `issuer`.
+      properties:
+        delivery_id:
+          type: string
+          description: 'Caller-generated, retryable; `[A-Za-z0-9._-]{1,128}`.'
+        issued_at: { type: string, format: date-time }
+        environment: { type: string, description: Target environment name or selector. }
+        env_manifest: { $ref: '#/components/schemas/DeliveryEnvManifest' }
+        services:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryService' }
+        migrations:
+          type: array
+          items: { $ref: '#/components/schemas/MigrationIntent' }
+        constraints: { $ref: '#/components/schemas/DeployConstraints' }
+      required: [delivery_id, issued_at, environment, env_manifest, services, migrations, constraints]
+
+    DeliverySummary:
+      type: object
+      description: List-view projection of a delivery record.
+      properties:
+        delivery_id: { type: string }
+        seq: { type: integer }
+        issuer: { type: string }
+        issued_at: { type: string, format: date-time }
+        environment: { type: string }
+        services:
+          type: array
+          items: { type: string }
+          description: The `service_id` values carried by the delivery, in manifest order.
+      required: [delivery_id, seq, issuer, issued_at, environment, services]
+
+    DeliveryList:
+      type: object
+      description: >
+        Delivery list batch: summaries ordered by `seq` descending plus the
+        cursor for the next `since`.
+      properties:
+        cursor: { type: string, description: Opaque cursor for the next call. }
+        deliveries:
+          type: array
+          items: { $ref: '#/components/schemas/DeliverySummary' }
+      required: [cursor, deliveries]
 
     RegisterNodeRequest:
       type: object
