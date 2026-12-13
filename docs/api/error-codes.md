@@ -192,6 +192,7 @@ The following error codes are the stable registry for current Armorial business 
 | `import_upload_empty` | Cupbearer-WebUI import inspector: the uploaded file is empty (HTTP 400) |
 | `import_upload_failed` | Cupbearer-WebUI import inspector: the upload could not be written to the private staging directory (HTTP 400) |
 | `invalid_bootstrap_request` | Cupbearer-WebUI bootstrap wizard: the request body could not be read, or the submitted inputs are not valid JSON (HTTP 400) |
+| `invalid_mirror_request` | Cupbearer-WebUI mirror area: a mirror-zone request was refused locally before any upstream call, because the JSON body was unreadable or a node identifier contains characters that must not reach a path segment (HTTP 400). Params: `reason` (`malformed_json` | `invalid_node_id`), `field` |
 | `cupbearer_unreachable` | Cupbearer-WebUI orchestration proxy: the upstream HA-Cupbearer service is unreachable (transport failure, HTTP 502) |
 | `deploy_token_missing` | Cupbearer-WebUI orchestration proxy: `cupbearer.token` is not configured on this instance, so the mutation was refused (HTTP 503) |
 | `distribution_credential_missing` | Cupbearer-WebUI origin-site maintenance (contract 1.2.0): the panel holds no origin distribution admin credential, so the artifact action is refused before any upstream call is attempted and the area names where to configure it (HTTP 503). The credential is held server-side as of this version, so this state is never reported as a wrong-password failure. Params: `source` (the store consulted) |

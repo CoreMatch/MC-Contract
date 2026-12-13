@@ -87,7 +87,6 @@ paths:
         '503': { description: Distribution is unavailable }
   /api/distribution/artifacts/{project}/{channel}/{version}/{action}:
     post:
-      x-planned: true
       summary: Update a published version on the connected origin
       description: >
         Requires the panel session only. As of contract 1.2.0 the origin's
@@ -119,7 +118,6 @@ paths:
             configure it instead of failing like a wrong password)
   /api/distribution/credential:
     get:
-      x-planned: true
       summary: Read the custody state of the origin admin credential
       description: >
         Lets the mirror area explain a disabled origin action: whether the panel
@@ -873,7 +871,6 @@ paths:
 
   /api/mirror/overview:
     get:
-      x-planned: true
       summary: Read the mirror area landing state
       description: >
         One read that answers "what am I managing, and what is wrong with it?":
@@ -901,7 +898,6 @@ paths:
 
   /api/mirror/sync/runs:
     post:
-      x-planned: true
       summary: Trigger or retry a synchronization
       description: >
         Forwards `POST /api/v1/distribution/sync/runs`. An authorized operator
@@ -941,7 +937,6 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
     get:
-      x-planned: true
       summary: List the durable sync run history
       description: >
         Forwards `GET /api/v1/distribution/sync/runs`: the persisted history,
@@ -976,7 +971,6 @@ paths:
 
   /api/mirror/policy:
     get:
-      x-planned: true
       summary: Read the effective mirror policy
       description: >
         Forwards `GET /api/v1/distribution/mirror/policy`: the effective parent,
@@ -1005,7 +999,6 @@ paths:
 
   /api/mirror/policy/preview:
     post:
-      x-planned: true
       summary: Preview a mirror policy change
       description: >
         Forwards `POST /api/v1/distribution/mirror/policy/preview`. Side-effect
@@ -1044,7 +1037,6 @@ paths:
 
   /api/mirror/policy/apply:
     post:
-      x-planned: true
       summary: Apply a previewed mirror policy change
       description: >
         Forwards `POST /api/v1/distribution/mirror/policy/apply`. Requires the
@@ -1085,7 +1077,6 @@ paths:
 
   /api/mirror/nodes:
     get:
-      x-planned: true
       summary: List direct downstream registrations
       description: >
         Forwards the node registry read (`GET /v1/admin/nodes` in
@@ -1111,7 +1102,6 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
     post:
-      x-planned: true
       summary: Register a direct downstream node
       description: >
         Forwards `POST /v1/admin/nodes`. Reuses the existing node identity and
@@ -1150,7 +1140,6 @@ paths:
 
   /api/mirror/nodes/{node}:
     get:
-      x-planned: true
       summary: Inspect one downstream registration
       description: >
         Forwards `GET /api/v1/distribution/nodes/{node}`: the child's channel
@@ -1178,7 +1167,6 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
     delete:
-      x-planned: true
       summary: Revoke one direct downstream node
       description: >
         Forwards `DELETE /v1/admin/nodes/{node}`. Removes exactly that child's sync
@@ -1207,7 +1195,6 @@ paths:
 
   /api/orchestration/deliveries:
     get:
-      x-planned: true
       summary: List the delivery records this instance discovered
       description: >
         Forwards `GET /api/v1/deploy/deliveries`: each delivery with its local
@@ -1232,7 +1219,6 @@ paths:
 
   /api/orchestration/deliveries/{delivery}:
     get:
-      x-planned: true
       summary: Read one delivery's plan, diff and approval state
       description: >
         Forwards `GET /api/v1/deploy/deliveries/{delivery}`: the derived plan
@@ -1263,7 +1249,6 @@ paths:
 
   /api/orchestration/deliveries/{delivery}/approve:
     post:
-      x-planned: true
       summary: Approve the plan that was shown
       description: >
         Forwards `POST /api/v1/deploy/deliveries/{delivery}/approve`. The body
@@ -1302,7 +1287,6 @@ paths:
 
   /api/orchestration/deliveries/{delivery}/apply:
     post:
-      x-planned: true
       summary: Apply an approved delivery plan
       description: >
         Forwards `POST /api/v1/deploy/deliveries/{delivery}/apply`. Steps run in
@@ -1337,7 +1321,6 @@ paths:
 
   /api/orchestration/snapshots:
     get:
-      x-planned: true
       summary: List deployment snapshots
       description: >
         Forwards `GET /api/v1/deploy/snapshots`: the snapshot catalogue behind a
@@ -1372,7 +1355,6 @@ paths:
 
   /api/orchestration/snapshots/{snapshot}:
     get:
-      x-planned: true
       summary: Read one snapshot record
       description: >
         Forwards `GET /api/v1/deploy/snapshots/{snapshot}`: stable snapshot ID,
@@ -1401,7 +1383,6 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
     delete:
-      x-planned: true
       summary: Delete a snapshot payload
       description: >
         Forwards `DELETE /api/v1/deploy/snapshots/{snapshot}`: an idempotent
@@ -1436,7 +1417,6 @@ paths:
 
   /api/orchestration/snapshots/{snapshot}/download:
     get:
-      x-planned: true
       summary: Download a snapshot archive
       description: >
         Forwards `GET /api/v1/deploy/snapshots/{snapshot}/download` as a streamed,
