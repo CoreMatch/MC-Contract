@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.18.0
+  version: 1.19.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -158,12 +158,14 @@ info:
     legacy clients can ignore every companion field. Codes are stable
     lower_snake_case, grouped by subsystem prefix (`validate_`,
     `preflight_`, `discovery_`, `run_`, `container_`, `docker_`, `dist_`,
-    `panel_`, `bootstrap_` — registered as groups in
+    `panel_`, `bootstrap_`, and from 1.19.0 `snapshot_`, `merge_`,
+    `retention_` and `backend_` — registered as groups in
     `docs/api/error-codes.md`, authoritative lists live in the upstream
-    `internal/` packages) plus four server-layer refusal codes
+    `internal/` packages) plus five server-layer refusal codes
     (`rollback_not_available`, `release_channel_invalid`,
     `container_stack_docker_unavailable`,
-    `container_stack_no_enabled_projects`) on the corresponding 400 bodies.
+    `container_stack_no_enabled_projects`, and `run_batch_too_large` for a
+    scope over the configurable batch limit) on the corresponding 400 bodies.
     Distribution operator envelopes gain top-level `message_code` /
     `message_params`; the node-facing distribution surface (whose envelope
     had no code field) gains top-level `code` / `params` beside `error`.
@@ -183,6 +185,46 @@ info:
     approve and apply are gated by X-Deploy-Token (fail-closed). The signed
     delivery envelopes themselves are contracted in `openapi/grail.yaml`
     (0.3.0).
+
+    Since contract 1.19.0 the deploy surface carries the bare-metal runtime
+    contract registered from `docs/api/cupbearer-bare-metal-runtime-draft.md`
+    (sections 9-11). New routes: the deployment snapshot catalogue —
+    `GET /api/v1/deploy/snapshots` (a cursor page filtered by deployment unit,
+    target, source run and availability),
+    `GET /api/v1/deploy/snapshots/{snapshot}` (recorded scope: stable snapshot
+    ID, deployment unit and target, source run, creation time, baseline version
+    and digest, protected paths, logical size, attributed physical usage when the
+    backend can attribute it, availability `available` / `expired` / `deleted` /
+    `missing` with its reason, and what pins the payload),
+    `GET /api/v1/deploy/snapshots/{snapshot}/download` (a streamed,
+    self-contained, non-cacheable archive) and
+    `DELETE /api/v1/deploy/snapshots/{snapshot}` (an idempotent payload deletion
+    that refuses with 409 while an operation needs the payload). All four are
+    deploy-operator (X-Deploy-Token, fail-closed) surfaces, expose no host storage
+    path and no file contents, and are annotated `x-planned: true` because their
+    implementation has not landed: until it does the draft document stays the
+    behavioural authority for them, and the drift guard exempts only marked
+    routes. Extended in place, all additive: run and status details publish the
+    deferred merge job of each accepted update (parent and accepted state IDs,
+    acceptance time, resolved interval with its source `user` / `project` /
+    `default`, deadline, durable progress, dependencies and outcome — a job
+    overdue because an earlier unmerged state blocks it is reported apart from a
+    job whose own merge failed), the read-only maintenance window, snapshot
+    retention usage with every eviction reason (`boot` / `age` / `count` /
+    `space` / `manual`), the per-target storage backend vocabulary with its
+    same-volume and mount-permission probe summary and expected storage bytes, and
+    the runtime-directory layout declaration (`runtime_dir` / `layout`, where
+    `legacy_releases_current` freezes regular updates until an explicit migration
+    verifies). The manifest and delivery views express each service's artifact
+    reference as an array (`baremetal.artifacts[]`, mirrored as `artifacts` on the
+    manifest entry, the delivery detail and the run result) while the singular
+    `baremetal.artifact.source` / `artifact_source` keeps its exact meaning —
+    an array holding the one entry — and an empty artifact configuration keeps
+    the behaviour it had before. `orchestration.limits.max_batch` (default 500
+    deployment units per run) replaces the fixed batch bound: the manifest view
+    reports it as `limits` and run / rollback refuse a larger scope with 400
+    `run_batch_too_large`. Refusal code groups `snapshot_*`, `merge_*`,
+    `retention_*` and `backend_*` are registered in `docs/api/error-codes.md`.
 servers:
   - url: /
 
@@ -386,6 +428,28 @@ paths:
             (`local_path` | `ci_release` | `grail`), empty for external-kind
             projects or when undeclared), `file_update_hook_count` (ordered
             post-artifact-update actions declared by the project), `errors`.
+            Since contract 1.19.0 each project additionally reports `artifacts`
+            (array of `DeployArtifactRef`), the array form of the same
+            declaration: `baremetal.artifacts[]` lets one service declare several
+            executable artifacts (one per deployment unit, e.g. a Portal binary
+            plus a PyBot launch unit), while the singular `artifact_source` keeps
+            its 1.5.0 meaning and stays filled with the primary entry so existing
+            consumers read the same value. Compatibility is exact: a project that
+            declares only `baremetal.artifact.source` yields a one-element array,
+            and a project that declares neither keeps its previous behaviour
+            unchanged — an empty artifact configuration means no artifact stage
+            for `external`/plugin kinds and channel-resolved latest for
+            `grail`-sourced projects, never "deliver nothing". Also since 1.19.0:
+            per project `runtime_dir`, `binary_path`, `layout`,
+            `migration_required`, `protected_paths` and `merge_delay`
+            (`MergeIntervalView`, the effective deferred-merge interval), and a
+            top-level `limits` object (`DeployOrchestrationLimits`) whose
+            `max_batch` is now configurable through
+            `orchestration.limits.max_batch` (default 500) instead of being fixed
+            in code — `POST /api/v1/deploy/run` and the rollback endpoint refuse
+            a scope larger than the effective value with 400
+            `run_batch_too_large`. No absolute host path or credential appears in
+            any of these fields.
         '503':
           description: Orchestration disabled
 
@@ -408,7 +472,17 @@ paths:
         Per-project declared version, active version (symlink target),
         Tinyvisor liveness and a passive HTTP health probe. Strictly
         read-only: foreign (`manager != tinyvisor`) projects are never
-        touched. Returns 503 when orchestration is disabled.
+        touched. Returns 503 when orchestration is disabled. Since contract
+        1.19.0 the report also carries the bare-metal operational state an
+        operator needs: the deployment unit's runtime directory and layout, its
+        declared protected paths, every merge job that has not completed with its
+        deadline, dependencies and outcome (a job overdue because an earlier
+        unmerged state blocks it is reported apart from a job whose own merge
+        failed), the read-only maintenance window of each unit, per-target storage
+        backend capabilities, snapshot retention usage with each applied
+        eviction's reason, and the effective orchestration limits. Snapshot
+        history is referenced by snapshot ID from a deployment unit and its run
+        records; the file contents stay unexposed.
       responses:
         '200':
           description: Status report
@@ -512,6 +586,202 @@ paths:
           description: Run not found
         '503':
           description: Orchestration disabled
+
+  /api/v1/deploy/snapshots:
+    get:
+      x-planned: true
+      summary: List deployment snapshots (planned)
+      description: >
+        Catalogue of the recoverable baselines this instance recorded for
+        bare-metal deployment units (bare-metal runtime specification section
+        9). Newest creation time first. Each entry carries the stable snapshot
+        ID, the deployment unit (project) and its target, the source run, the
+        creation time, the baseline version and digest, the declared protected
+        paths, the logical size and the availability state; physical usage is
+        reported only when the storage backend can attribute it. A snapshot
+        stays inspectable after its payload expired, was deleted or went
+        missing, and those states stay distinguishable from `available`.
+        Metadata only — no file contents and no raw host storage paths.
+        Pagination follows this contract's existing cursor shape (`cursor` in,
+        `next_cursor` out, empty `next_cursor` ends the page). Filters:
+        `project` (deployment unit), `target` (deployment target), `source_run`
+        (the run that produced it) and `availability`. Strictly read-only;
+        requires deploy operator authorization like the other deploy surfaces
+        (fail-closed 503 when no token is configured).
+      security:
+        - deployToken: []
+      parameters:
+        - { name: project, in: query, schema: { type: string } }
+        - { name: target, in: query, schema: { type: string } }
+        - { name: source_run, in: query, schema: { type: string } }
+        - { name: availability, in: query, schema: { $ref: '#/components/schemas/SnapshotAvailability' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: next_cursor from the previous page }
+      responses:
+        '200':
+          description: Snapshot page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploymentSnapshotsPage' }
+        '400':
+          description: Invalid filter or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/snapshots/{snapshot}:
+    x-planned: true
+    get:
+      summary: Inspect one deployment snapshot (planned)
+      description: >
+        Full recorded scope of one snapshot: the deployment unit, target, source
+        run, baseline version and digest, protected paths, capture backend,
+        logical size and attributed physical usage, availability, and why an
+        action is unavailable. `protected_by` lists the consumers that pin the
+        payload — recovery of a failed run, a pending merge job, an operation in
+        flight, or an active download — and an empty list means the snapshot is
+        eligible for the retention rules only. Deleting or expiring the payload
+        never removes this record: the catalogue keeps it with
+        `availability` set accordingly and `unavailable_reason` explaining it.
+        Addresses a Cupbearer-registered snapshot ID only. Strictly read-only.
+      security:
+        - deployToken: []
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Snapshot detail (payload may be gone)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploymentSnapshotDetail' }
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: No such snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Orchestration disabled or deploy token not configured
+    delete:
+      summary: Delete a snapshot payload (planned)
+      description: >
+        Removes the snapshot payload without restarting the service or
+        Cupbearer, and is safe to repeat: deleting an already-deleted snapshot
+        succeeds and reports the recorded state. The catalogue record, its
+        identity and the references from deployment runs are preserved, as is
+        executable history and active process state (rollback by retained
+        executables stays available). Refuses with 409 while any deployment,
+        merge, recovery, rollback or download operation needs the payload —
+        the backend pins a snapshot for the duration of a consumer operation.
+        The attempt, the operator identity available to the service and the
+        outcome are recorded server-side. Auth: X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Payload deleted (or already absent); record retained
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploymentSnapshotDetail' }
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: No such snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '409':
+          description: The payload is pinned by an operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/snapshots/{snapshot}/download:
+    get:
+      x-planned: true
+      summary: Stream a snapshot archive (planned)
+      description: >
+        Explicitly requested download of a self-contained restore archive,
+        streamed from the backend snapshot: Cupbearer retains no local archive
+        and writes none to disk. The stream carries the captured bytes plus a
+        manifest with the baseline identity, the relative entries, integrity
+        information and the restoration metadata — including the paths that were
+        originally absent, so a restore can distinguish "empty" from "missing" —
+        and the source platform, because a restore target must be able to
+        preserve the captured semantics. Absolute host paths are never encoded.
+        Only `available` payloads stream; an expired, deleted or missing
+        snapshot answers 409 with its recorded reason. The payload is pinned for
+        the duration of the transfer, so a concurrent deletion cannot pull it
+        away; a download that cannot be pinned reports failure. Responses are
+        authenticated and non-cacheable (`Cache-Control: no-store`) because the
+        archive can contain application secrets. The attempt and outcome are
+        recorded with the available operator identity and the snapshot ID.
+      security:
+        - deployToken: []
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Self-contained archive stream
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: >
+                `attachment; filename="<project>-<snapshot>.tar.gz"` naming the
+                snapshot it came from.
+            Content-Type:
+              schema: { type: string }
+              description: '`application/gzip` for the streamed archive.'
+            Cache-Control:
+              schema: { type: string }
+              description: '`no-store` — the archive can carry secrets.'
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: No such snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '409':
+          description: Payload is not available (expired, deleted or missing)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Orchestration disabled or deploy token not configured
 
   /api/v1/deploy/discovery:
     get:
@@ -750,6 +1020,22 @@ paths:
         and records the report plus planned steps without executing.
         Single-flight: a second concurrent run is rejected. Re-running is
         the resume mechanism (healthy up-to-date projects are no-ops).
+        The scope is bounded by the configurable batch limit
+        (`orchestration.limits.max_batch`, default 500 deployment units per run);
+        a larger scope is refused with 400 `run_batch_too_large` before any
+        preflight side effect (contract 1.19.0). Since 1.19.0 the bare-metal
+        pipeline of a project that declares protected paths additionally captures
+        a baseline snapshot before replacing the executable, stages the new
+        directory and verifies the candidate, restores state into the protected
+        paths, verifies the unit, activates it, and merges state either inside the
+        maintenance window or as accepted-for-later-execution: an accepted update
+        that does not merge immediately creates one merge job per accepted update
+        with its own persisted deadline (resolved interval and its source, five
+        days when unconfigured), which the run record reports through
+        `merge_job_ids` / `merge_jobs`. An update is not reported as failed merely
+        because its merge was accepted for later execution. Deployment, rollback
+        and a due merge for one target are serialized, and every step failure
+        leaves the previous release serving.
         Auth: X-Deploy-Token (fail-closed; 503 when no token is configured).
       security:
         - deployToken: []
@@ -1657,6 +1943,16 @@ components:
           description: Interpolation params for `detail_code`.
     PreflightReport:
       type: object
+      description: >
+        Preflight outcome for a deploy or rollback scope. Since contract 1.19.0
+        it also reports what the bare-metal runtime plan needs to know before
+        anything is written: the per-target storage backend capabilities, the
+        expected state-storage cost, the effective merge interval and pending
+        jobs, the maintenance window state and the snapshot retention usage — so
+        an operator sees a blocked update (declared state that cannot be
+        protected, a backend that lacks the mount privilege, a legacy layout that
+        has not migrated, an expired window before a safe cutover) as a specific
+        blocker rather than as a mid-run failure.
       required: [checked_at, mode, scope, results, blockers, warnings]
       properties:
         checked_at: { type: string, format: date-time }
@@ -1673,6 +1969,35 @@ components:
         warnings:
           type: array
           items: { $ref: '#/components/schemas/PreflightCheckResult' }
+        backends:
+          type: array
+          description: >
+            Selected backend and verified capabilities per deployment target
+            (contract 1.19.0): same-volume status, mount permission probe
+            summary, expected storage bytes and the specific blocker when the
+            declared scope cannot be protected on this backend.
+          items: { $ref: '#/components/schemas/StorageBackendCapabilities' }
+        merge_intervals:
+          type: array
+          description: >
+            Effective merge interval per deployment unit (contract 1.19.0): the
+            resolved delay, the layer that resolved it and whether a pending job
+            already exists.
+          items: { $ref: '#/components/schemas/MergeIntervalView' }
+        maintenance_windows:
+          type: array
+          description: Read-only maintenance window state for the scope (contract 1.19.0).
+          items:
+            type: object
+            required: [project]
+            properties:
+              project: { type: string }
+              window: { $ref: '#/components/schemas/MaintenanceWindowView' }
+        retention:
+          type: array
+          description: Retention usage and pending capacity pressure (contract 1.19.0).
+          items: { $ref: '#/components/schemas/RetentionUsage' }
+        limits: { $ref: '#/components/schemas/DeployOrchestrationLimits' }
     OrchestrationStepRecord:
       type: object
       description: >
@@ -1680,10 +2005,23 @@ components:
         verbatim `detail` may be accompanied by `detail_code` /
         `detail_params` (only when it maps deterministically to a single
         template; the consumer falls back to `detail` when the code is
-        absent).
+        absent). Since contract 1.19.0 the bare-metal pipeline publishes its
+        additional step names here — `stage_runtime` (build the new directory and
+        verify the candidate), `restore_state` (apply the staged state into the
+        protected paths), `verify_unit` (executable, state root and hooks
+        verified before traffic), `activate` (swap the executable and start the
+        unit) and `merge_state` (merge the accepted state into the formal
+        baseline) — alongside the existing `snapshot` step, which is the baseline
+        capture. A step that fails on the first run is retried on the next run
+        and can be merged by an operator action.
       required: [name, ok]
       properties:
-        name: { type: string }
+        name:
+          type: string
+          description: >
+            Machine token of the pipeline step (e.g. `artifact`, `snapshot`,
+            `stage_runtime`, `restart_unit`, `restore_state`, `verify_unit`,
+            `activate`, `merge_state`, `health`).
         ok: { type: boolean }
         detail: { type: string }
         detail_code: { type: string }
@@ -1697,7 +2035,9 @@ components:
         `detail` (verbatim) is accompanied by `detail_code` /
         `detail_params` (`run_*` / `container_*` prefixes); when the detail
         concatenates several segments the template carries the earlier text
-        in a `{base}` parameter.
+        in a `{base}` parameter. Since contract 1.19.0 a bare-metal unit also
+        reports the snapshot it captured, the runtime directory it wrote, and
+        whether its state merge was accepted for later execution or failed.
       required: [project, outcome, declared_version]
       properties:
         project: { type: string }
@@ -1717,6 +2057,35 @@ components:
           items: { $ref: '#/components/schemas/OrchestrationStepRecord' }
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
+        runtime_dir:
+          type: string
+          description: Runtime directory the unit was staged into (contract 1.19.0).
+        layout: { $ref: '#/components/schemas/RuntimeDirLayout' }
+        snapshot_id:
+          type: string
+          description: >
+            Snapshot ID of the baseline this run captured before replacing the
+            executable (contract 1.19.0). Empty when the unit declares no
+            protected paths, so the run kept the binary-only behaviour.
+        merge_outcome:
+          type: string
+          description: >
+            How this unit's state merge resolved within the run (contract 1.19.0):
+            `merged` (completed before the restart), `accepted` (the update was
+            accepted and a job will merge it later), `deferred` (no merge was due),
+            `failed` (this unit's own merge attempt failed) or `skipped`.
+          enum: [merged, accepted, deferred, failed, skipped, not_applicable]
+        merge_job_ids:
+          type: array
+          description: Merge jobs this run created for the unit (contract 1.19.0).
+          items: { type: string }
+        artifacts:
+          type: array
+          description: >
+            Artifact references this run delivered for the unit (contract 1.19.0);
+            one entry per deployment unit. Empty means the run delivered nothing
+            new for this unit.
+          items: { $ref: '#/components/schemas/DeployDeliveryArtifact' }
     OrchestrationRun:
       type: object
       description: >
@@ -1760,6 +2129,27 @@ components:
           items: { $ref: '#/components/schemas/I18nMessage' }
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
+        snapshot_ids:
+          type: array
+          description: >
+            Snapshot IDs recorded by this run (contract 1.19.0), so a run history
+            entry reaches the baselines it established. The snapshot catalogue
+            entry keeps existing after the payload is released, and a later
+            deployment or a snapshot deletion never rewrites these IDs.
+          items: { type: string }
+        merge_jobs:
+          type: array
+          description: >
+            Merge jobs created by this run's accepted updates (contract 1.19.0).
+            Each carries the parent and accepted state IDs, acceptance time,
+            resolved interval and source, deadline, progress, dependencies and
+            outcome, so an operator can judge whether a due merge has run.
+          items: { $ref: '#/components/schemas/MergeJob' }
+        batch_size:
+          type: integer
+          description: >
+            Deployment units the run planned and executed at once (contract
+            1.19.0); bounded by `limits.max_batch` (default 500).
     OrchestrationRunSummary:
       type: object
       required: [id, type, state, started_at, outcomes]
@@ -1778,7 +2168,11 @@ components:
         Per-project view of the declared-vs-live status report. Since
         contract 1.16.0 `detail` (verbatim) may be accompanied by
         `detail_code` / `detail_params` when encodable (e.g. the
-        `run_plugin_registered` plugin-registration text).
+        `run_plugin_registered` plugin-registration text). Since contract
+        1.19.0 a bare-metal project also reports its runtime-directory layout,
+        the protected paths and merge/maintenance/snapshot state that an
+        operator needs to judge a pending change; every field is additive and
+        absent for non-bare-metal or foreign projects.
       required: [project, kind, group, manager, foreign, declared_version]
       properties:
         project: { type: string }
@@ -1796,6 +2190,55 @@ components:
         detail_params:
           type: object
           additionalProperties: true
+        runtime_dir:
+          type: string
+          description: >
+            Stable runtime directory of the deployment unit (contract 1.19.0).
+            The managed executable is the regular file at
+            `<runtime_dir>/<binary_name>`; Cupbearer keeps release storage,
+            pointers, incoming packages, journals and snapshots outside it.
+            Empty for projects this instance does not own the layout of.
+        binary_path:
+          type: string
+          description: Executable path the process manager launches (contract 1.19.0).
+        layout: { $ref: '#/components/schemas/RuntimeDirLayout' }
+        migration_required:
+          type: boolean
+          description: >
+            The target still uses the legacy `current` / `releases/` layout, so
+            a regular update is blocked until an explicit migration verifies
+            (contract 1.19.0; bare-metal runtime specification section 5).
+        protected_paths:
+          type: array
+          items: { type: string }
+          description: >
+            Project-declared files and directories captured into the baseline
+            before an executable update (contract 1.19.0); paths relative to the
+            deployment unit's authorized root. Empty means the unit declares no
+            protected state, so updates keep the binary-only behaviour.
+        binary_sha256:
+          type: string
+          description: Digest of the installed executable, as last verified.
+        rollback_available:
+          type: boolean
+          description: >
+            Local Cupbearer history can satisfy a rollback of this unit (verified
+            retained bytes; a distribution cache copy is not enough).
+        rollback_reason_code:
+          type: string
+          description: >
+            Why `rollback_available` is false (`run_*` companion; e.g. first
+            deployment with no baseline, or the retained bytes failed
+            verification).
+        backend: { $ref: '#/components/schemas/StorageBackend' }
+        maintenance_window: { $ref: '#/components/schemas/MaintenanceWindowView' }
+        pending_merge_job_ids:
+          type: array
+          items: { type: string }
+          description: Merge jobs of this unit that have not merged yet (contract 1.19.0).
+        latest_snapshot_id:
+          type: string
+          description: Newest snapshot recorded for this unit (contract 1.19.0).
     OrchestrationStatusReport:
       type: object
       required: [generated_at, tinyvisor_reachable, process_managers, projects]
@@ -1813,6 +2256,716 @@ components:
         projects:
           type: array
           items: { $ref: '#/components/schemas/OrchestrationStatusProject' }
+        merge_jobs:
+          type: array
+          description: >
+            Every merge job that has not completed, with its deadline,
+            dependencies and outcome (contract 1.19.0). An overdue job waiting
+            on an unmerged predecessor is reported apart from a job whose own
+            merge failed — see `MergeJob.state`.
+          items: { $ref: '#/components/schemas/MergeJob' }
+        backends:
+          type: array
+          description: >
+            Per-target storage backend probe summary (contract 1.19.0): the
+            selected backend and the capabilities that were verified for its
+            actual paths, mounted volumes and execution context.
+          items: { $ref: '#/components/schemas/StorageBackendCapabilities' }
+        retention:
+          type: array
+          description: >
+            Snapshot retention usage per deployment unit and the evictions the
+            instance applied, each with its reason (contract 1.19.0).
+          items: { $ref: '#/components/schemas/RetentionUsage' }
+        limits: { $ref: '#/components/schemas/DeployOrchestrationLimits' }
+    SnapshotAvailability:
+      type: string
+      description: >
+        Availability of one snapshot payload (contract 1.19.0, bare-metal runtime
+        specification section 9). The catalogue keeps a record for every state,
+        so an unavailable payload never erases the history: `available` (bytes
+        present), `expired` (retention expiry released it), `deleted` (an
+        operator deleted it), `missing` (the payload was removed outside
+        Cupbearer and reconciliation found it gone).
+      enum: [available, expired, deleted, missing]
+    DeploymentSnapshotSummary:
+      type: object
+      description: >
+        One snapshot in the catalogue list view (contract 1.19.0). Metadata
+        only: no file contents and no raw host storage paths.
+      required: [snapshot_id, project, target, created_at, availability]
+      properties:
+        snapshot_id:
+          type: string
+          description: >
+            Stable snapshot ID assigned by Cupbearer; the only handle the API
+            accepts for inspect, download and delete.
+        project: { type: string, description: Deployment unit the snapshot belongs to. }
+        target:
+          type: string
+          description: >
+            Deployment target identifier (machine/service registration the unit
+            runs on), never a host path.
+        source_run:
+          type: string
+          description: Orchestration run ID that established the baseline.
+        created_at: { type: string, format: date-time }
+        baseline_version:
+          type: string
+          description: >
+            Version label the baseline was captured against. Empty for the first
+            deployment of a unit, which records an empty baseline.
+        baseline_digest:
+          type: string
+          description: >
+            'Digest of the recorded baseline identity (`sha256:<64hex>`). A
+            reused version label with different bytes never silently changes a
+            rollback target.'
+        protected_paths:
+          type: array
+          items: { type: string }
+          description: Relative entries captured into this baseline.
+        logical_size:
+          type: integer
+          format: int64
+          description: Sum of the captured entries' sizes at capture time, in bytes.
+        physical_usage:
+          type: integer
+          format: int64
+          nullable: true
+          description: >
+            Bytes this snapshot actually occupies, when the backend can attribute
+            them. Null (or absent) when the backend shares blocks with the live
+            tree or cannot report the number; it is never a guess.
+        availability: { $ref: '#/components/schemas/SnapshotAvailability' }
+        unavailable_reason:
+          type: string
+          description: Verbatim reason the payload is not available (absent when available).
+        unavailable_reason_code:
+          type: string
+          description: Stable `snapshot_*` / `retention_*` key for `unavailable_reason`.
+        unavailable_reason_params:
+          type: object
+          additionalProperties: true
+        expires_at:
+          type: string
+          format: date-time
+          description: >
+            Retention expiry of the payload, measured from when it ceased to be
+            required by a merge or a recovery. A process restart leaves the
+            original expiry in force.
+        download_available:
+          type: boolean
+          description: Whether a download of this snapshot can start now.
+        delete_available:
+          type: boolean
+          description: Whether a deletion of this snapshot can start now.
+        action_blocked_reason:
+          type: string
+          description: >
+            Why `download_available` / `delete_available` is false when it is
+            (an operation is in flight, the payload is gone, ...).
+        action_blocked_reason_code:
+          type: string
+          description: Stable `snapshot_*` key for `action_blocked_reason`.
+    DeploymentSnapshotDetail:
+      type: object
+      description: >
+        Full recorded view of one snapshot (contract 1.19.0): the list-view
+        facts plus the capture scope, the backend that holds it, what pins it,
+        and the restoration metadata a consumer needs before attempting a
+        restore.
+      allOf:
+        - $ref: '#/components/schemas/DeploymentSnapshotSummary'
+        - type: object
+          properties:
+            backend: { $ref: '#/components/schemas/StorageBackend' }
+            capture:
+              type: object
+              description: How the baseline was established and what it proves.
+              properties:
+                consistency:
+                  type: string
+                  description: >
+                    Writer boundary the capture relied on (e.g. `writers_gated`,
+                    `backend_snapshot`, `quiesced_copy`).
+                captured_entries: { type: integer, description: Number of recorded entries. }
+                absent_paths:
+                  type: array
+                  items: { type: string }
+                  description: >
+                    Declared paths that did not exist at capture time; the
+                    archive records them so a restore can tell an empty
+                    directory from a missing one.
+                symlinks_recorded: { type: integer }
+            protected_by:
+              type: array
+              description: >
+                Consumers that make this snapshot's payload required right now.
+                An empty array means nothing depends on it, so only the
+                retention limits in section 10 apply.
+              items:
+                type: object
+                required: [kind]
+                properties:
+                  kind:
+                    type: string
+                    enum: [failed_run_recovery, pending_merge, deployment_in_flight, rollback_in_flight, download_in_flight, operation]
+                  run_id:
+                    type: string
+                    description: Orchestration run this protection belongs to.
+                  job_id:
+                    type: string
+                    description: Merge job that needs this state.
+                  required_for:
+                    type: string
+                    description: >
+                      Verbatim statement of what cannot proceed without the
+                      payload (i18n companion `required_for_code` /
+                      `required_for_params` follow the contract 1.16.0 shape).
+                  required_for_code: { type: string }
+                  required_for_params:
+                    type: object
+                    additionalProperties: true
+            scope:
+              type: object
+              description: Authorized root the snapshot is constrained to.
+              properties:
+                root_label:
+                  type: string
+                  description: >
+                    Named label of the authorized root (never an absolute host
+                    path), so a restore target can be matched to it.
+                declared_state_root: { type: string, description: Relative protected state root. }
+            restore:
+              type: object
+              description: Restoration metadata carried in the archive manifest.
+              properties:
+                source_platform:
+                  type: string
+                  description: >
+                    OS/filesystem semantics the capture used (e.g.
+                    `linux/ext4`), which a restore preflight must be able to
+                    preserve.
+                metadata_preserved:
+                  type: array
+                  items: { type: string }
+                  description: >
+                    Preserved per-entry metadata kinds (mode, ownership,
+                    timestamps, symlinks as links, deletions, renames).
+                requires_writer_gate:
+                  type: boolean
+                  description: A restore of this snapshot must run with writers gated.
+            audit:
+              type: object
+              description: >
+                Last recorded operator attempts against this snapshot (download
+                and deletion), so an operator can see what happened without a
+                separate log route.
+              properties:
+                last_download_at: { type: string, format: date-time }
+                last_download_outcome: { type: string, enum: [started, completed, failed] }
+                last_download_operator: { type: string }
+                last_delete_at: { type: string, format: date-time }
+                last_delete_outcome: { type: string, enum: [deleted, already_absent, refused_pinned, failed] }
+                last_delete_operator: { type: string }
+                evicted_at: { type: string, format: date-time }
+                evicted_reason: { $ref: '#/components/schemas/RetentionEvictionReason' }
+    DeploymentSnapshotsPage:
+      type: object
+      description: One page of the snapshot catalogue (contract 1.19.0).
+      required: [snapshots, next_cursor]
+      properties:
+        snapshots:
+          type: array
+          items: { $ref: '#/components/schemas/DeploymentSnapshotSummary' }
+        next_cursor: { type: string, description: Empty on the final page }
+        total:
+          type: integer
+          description: Catalogue size for the active filter set, when known.
+    MergeIntervalSource:
+      type: string
+      description: >
+        Which configuration layer resolved a merge job's delay (contract 1.19.0):
+        the operator's Cupbearer configuration for the target (`user`), the
+        project's own configuration (`project`), or the five-day default
+        (`default`).
+      enum: [user, project, default]
+    MergeIntervalView:
+      type: object
+      description: >
+        Effective deferred-merge interval for one deployment unit as preflight and
+        the manifest view report it (contract 1.19.0). A shorter project interval
+        takes effect only when the operator's Cupbearer configuration permits it;
+        a longer project value extends the wait for that target; the operator
+        value governs other targets; five days is the fallback default.
+      required: [project]
+      properties:
+        project: { type: string }
+        target: { type: string }
+        interval_seconds:
+          type: integer
+          description: Resolved delay applied to a new accepted update.
+        interval_source: { $ref: '#/components/schemas/MergeIntervalSource' }
+        configured_seconds:
+          type: integer
+          description: Value the project itself declares (`run_short`), when any.
+        operator_override_seconds:
+          type: integer
+          description: Value the operator's Cupbearer configuration declares, when any.
+        default_seconds:
+          type: integer
+          description: Fallback the service applies when neither layer configures one (5 days).
+        merge_before_restart:
+          type: boolean
+          description: >
+            The target is configured to merge inside its restart window and
+            cannot guarantee completion within it, so the update reports the
+            state as accepted for later execution rather than failing.
+        pending_job_ids:
+          type: array
+          items: { type: string }
+          description: Jobs for this unit that have not merged yet.
+    MergeJob:
+      type: object
+      description: >
+        The deferred merge created when an update is accepted without merging it
+        into the formal baseline (contract 1.19.0, bare-metal runtime
+        specification section 10). One job per accepted update, each with its own
+        persisted deadline; later updates and configuration edits leave existing
+        deadlines in force. Failed attempts and no-ops create no job. Jobs and
+        the state they require live on durable storage outside the runtime
+        directory and are reconciled after a Cupbearer or host restart.
+      required: [job_id, run_id, project, accepted_state_id, acceptance_time, deadline]
+      properties:
+        job_id: { type: string }
+        run_id:
+          type: string
+          description: Orchestration run whose accepted update produced this job.
+        project: { type: string, description: Deployment unit the job belongs to. }
+        target: { type: string }
+        parent_state_id:
+          type: string
+          description: >
+            State identity the job merges onto (the formal baseline's state at
+            acceptance time), verified against the recorded parent before the
+            merge runs.
+        accepted_state_id:
+          type: string
+          description: Durable identity of the accepted staged state to merge.
+        baseline_snapshot_id:
+          type: string
+          description: Snapshot ID of the baseline the job was captured against.
+        acceptance_time: { type: string, format: date-time }
+        resolved_interval_seconds:
+          type: integer
+          description: Effective delay resolved for this job at acceptance time.
+        interval_source: { $ref: '#/components/schemas/MergeIntervalSource' }
+        deadline:
+          type: string
+          format: date-time
+          description: >
+            Persisted deadline (`acceptance_time` + resolved interval). Survives
+            restart; a merge that becomes eligible earlier than its predecessor
+            still waits.
+        state:
+          type: string
+          description: >
+            `scheduled` (not yet due), `waiting-predecessor` (due, but an
+            earlier unmerged state it depends on blocks it), `eligible` (due and
+            unblocked), `merging` (running, serialized with deployment and
+            rollback for the target), `merged` (done), `failed` (this job's own
+            merge attempt failed and is recoverable/retryable) and
+            `blocked-drift` (the formal baseline moved away from the recorded
+            parent, so the merge is held). An overdue job waiting on a
+            predecessor and a job whose own merge failed are deliberately
+            different states.
+          enum: [scheduled, waiting-predecessor, eligible, merging, merged, failed, blocked-drift]
+        progress:
+          type: object
+          description: >
+            Durable merge progress, so an interrupted merge finishes the same
+            job once against the journal and observed state.
+          properties:
+            stage:
+              type: string
+              enum: [not_started, sealing, applying, verifying, rebinding, complete]
+            journal_id:
+              type: string
+              description: Transaction journal the merge steps are recorded in.
+            applied_steps:
+              type: array
+              items: { type: string }
+            attempts: { type: integer }
+            last_attempt_at: { type: string, format: date-time }
+            last_outcome: { type: string }
+            last_outcome_code:
+              type: string
+              description: Stable `merge_*` key for `last_outcome`.
+            last_outcome_params:
+              type: object
+              additionalProperties: true
+        dependencies:
+          type: array
+          description: >
+            Identifiers of the earlier accepted states this job must follow in
+            state order.
+          items: { type: string }
+        blocking_dependencies:
+          type: array
+          description: >
+            Subset of `dependencies` that is still unmerged right now — the
+            reason a due job reports `waiting-predecessor`.
+          items: { type: string }
+        pinned_snapshot_ids:
+          type: array
+          description: >
+            Snapshots this job requires; they stay protected from eviction until
+            it completes.
+          items: { type: string }
+        serving_state_preserved:
+          type: boolean
+          description: >
+            A newer active state keeps its view and changes and stays serving
+            through this merge (the older executable is never activated merely
+            to merge its state).
+        writer_gate_required:
+          type: boolean
+          description: The merge needs production writers gated (quiescence).
+        overdue:
+          type: boolean
+          description: The deadline passed while the job is not complete.
+        recovery_state:
+          type: string
+          description: >
+            Present when the job cannot proceed automatically: `blocked` (an
+            operator decision is required) or `recovering`.
+        recovery_state_code:
+          type: string
+          description: Stable `merge_*` key explaining the blocked/recovering job.
+        recovery_state_params:
+          type: object
+          additionalProperties: true
+    MaintenanceWindowView:
+      type: object
+      description: >
+        Read-only view of a project's explicitly configured maintenance window
+        (contract 1.19.0): the short window the plan may use to gate writes,
+        drain in-flight writers, capture or refresh the baseline and verify the
+        candidate. The window is never created or extended through this API.
+      properties:
+        configured: { type: boolean }
+        enabled: { type: boolean }
+        state:
+          type: string
+          enum: [unconfigured, disabled, available, expired, in_use, unavailable]
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        duration_limit_seconds:
+          type: integer
+          description: Configured upper bound on the interruption the window may take.
+        expected_interruption_seconds:
+          type: integer
+          description: >
+            What the pending plan expects the gated period to cost, computed
+            before the change so an operator sees it in preflight.
+        interval:
+          type: string
+          description: Recurrence as configured by the project (human-readable, verbatim).
+        interval_code:
+          type: string
+          description: Stable `run_*` key when the recurrence is a known shape.
+        source:
+          type: string
+          enum: [project, user, default]
+          description: Which configuration layer declares the window.
+        reason:
+          type: string
+          description: >
+            Verbatim statement when the window is unavailable or expired before a
+            safe cutover — the update aborts and keeps the previous release
+            serving.
+        reason_code:
+          type: string
+          description: Stable `run_*` / `backend_*` key for `reason`.
+        reason_params:
+          type: object
+          additionalProperties: true
+    RetentionEvictionReason:
+      type: string
+      description: >
+        Why a snapshot's payload was released (contract 1.19.0, bare-metal
+        runtime specification section 10). Applies only to eligible history:
+        effective state and any baseline a pending merge or recovery still needs
+        is never evicted. `boot` expires history that became eligible during an
+        earlier host boot; `age` is the 24 hours of historical retention counted
+        from when the baseline ceased to be required; `count` is the per-project
+        limit of three eligible snapshots (oldest first); `space` is an operator
+        or project byte cap; `manual` is an operator deletion through the
+        snapshot API.
+      enum: [boot, age, count, space, manual]
+    RetentionUsage:
+      type: object
+      description: >
+        Snapshot retention policy in force and what it currently costs, per
+        deployment unit (contract 1.19.0). Read-only through the status view.
+      required: [project]
+      properties:
+        project: { type: string }
+        target: { type: string }
+        policy:
+          type: object
+          properties:
+            age_hours:
+              type: integer
+              description: Historical retention after a baseline stops being required (default 24).
+            max_eligible_count:
+              type: integer
+              description: Eligible snapshots kept per project on this instance (default 3).
+            operator_bytes:
+              type: integer
+              format: int64
+              nullable: true
+              description: Operator-wide byte cap; null when uncapped.
+            project_bytes:
+              type: integer
+              format: int64
+              nullable: true
+              description: Project byte cap, applied independently of the operator cap.
+            source:
+              type: string
+              enum: [user, project, default]
+        usage:
+          type: object
+          properties:
+            snapshots_total: { type: integer, description: Catalogue entries for the unit. }
+            eligible_count: { type: integer, description: Entries the limits may evict right now. }
+            pinned_count: { type: integer, description: Entries held by a merge, recovery or in-flight operation. }
+            logical_bytes: { type: integer, format: int64 }
+            physical_bytes: { type: integer, format: int64, nullable: true }
+            pinned_bytes: { type: integer, format: int64, nullable: true }
+            available_capacity_bytes:
+              type: integer
+              format: int64
+              nullable: true
+              description: Free capacity Cupbearer may reserve for staging, when the backend reports it.
+        capacity_pressure:
+          type: object
+          description: >
+            Present when pinned data prevents reserving storage: new operations
+            that would need the space are refused and reported here rather than
+            evicting required state.
+          properties:
+            reporting: { type: boolean, const: true }
+            reason: { type: string }
+            reason_code:
+              type: string
+              description: Stable `retention_*` key (e.g. `retention_capacity_exceeded`).
+            reason_params:
+              type: object
+              additionalProperties: true
+        evictions:
+          type: array
+          description: >
+            Recently applied evictions, newest first. The catalogue and run
+            records survive every eviction; only the payload is released.
+          items:
+            type: object
+            required: [snapshot_id, evicted_at, reason]
+            properties:
+              snapshot_id: { type: string }
+              evicted_at: { type: string, format: date-time }
+              reason: { $ref: '#/components/schemas/RetentionEvictionReason' }
+              released_bytes: { type: integer, format: int64, nullable: true }
+              cap_scope:
+                type: string
+                enum: [operator, project]
+                description: 'Which cap the `space` reason applied (operator or project).'
+    StorageBackend:
+      type: string
+      description: >
+        State preparation backend selected for a deployment target (contract
+        1.19.0, bare-metal runtime specification section 11). `ordinary_dir` is
+        the portable baseline (a writable copy); the rest are native
+        accelerations whose availability is probed per target. The public API
+        exposes only this vocabulary — mount options, snapshot objects and other
+        backend-specific detail never leak into it. Switching backends between
+        runs keeps the manifest, run journal, snapshot IDs and export format
+        unchanged.
+      enum: [ordinary_dir, overlayfs, reflink, btrfs_subvolume, apfs_clone, refs_block_clone, vss_consistent_source, zfs_clone]
+    StorageBackendCapabilities:
+      type: object
+      description: >
+        What the probe established about one deployment target's storage backend
+        (contract 1.19.0). Reported by preflight and status; a capability or size
+        limit that prevents protecting the declared scope blocks the update with
+        a specific reason instead of failing mid-run.
+      required: [target, backend]
+      properties:
+        target: { type: string }
+        project: { type: string, description: Set when the probe is scoped to one unit. }
+        backend: { $ref: '#/components/schemas/StorageBackend' }
+        supported:
+          type: boolean
+          description: The backend can carry this target's plan.
+        selected:
+          type: boolean
+          description: This is the backend the plan will use for the target.
+        same_volume:
+          type: boolean
+          description: >
+            The staging path and the destination share a filesystem, so an
+            atomic rename can publish the replacement. Separate filesystems need
+            Cupbearer-owned staging on the destination filesystem.
+        mount_probe:
+          type: object
+          description: >
+            Summary of the permission and support checks run in the actual
+            Cupbearer execution context (a mount-capable backend is useless
+            without the privilege and the kernel/filesystem support).
+          properties:
+            result:
+              type: string
+              enum: [not_applicable, ok, denied, unsupported, error]
+            detail: { type: string }
+            detail_code:
+              type: string
+              description: Stable `backend_*` key for `detail`.
+            detail_params:
+              type: object
+              additionalProperties: true
+        backing_filesystem:
+          type: string
+          description: Filesystem the target paths actually live on (e.g. `ext4`, `xfs`, `tmpfs`).
+        atomic_rename: { type: boolean }
+        expected_storage_bytes:
+          type: integer
+          format: int64
+          description: >
+            Bytes the plan expects to occupy for the baseline plus the writable
+            state throughout the delay — a budget, never the pinned-bytes guess.
+        expected_copy_bytes:
+          type: integer
+          format: int64
+          description: Bytes a bounded-copy fallback would have to move.
+        expected_duration_seconds:
+          type: integer
+          description: Expected preparation/activation cost of the plan on this backend.
+        consistency_requirement:
+          type: string
+          description: >
+            Writer requirement the backend imposes for a consistent capture
+            (e.g. `writers_gated`, `quiesce_required`, `none`).
+        supported_metadata:
+          type: array
+          items: { type: string }
+          description: Metadata kinds the backend preserves (mode, ownership, symlinks, xattrs).
+        blocker:
+          type: object
+          description: Present when `supported` is false — the specific reason the update is blocked.
+          properties:
+            reason: { type: string }
+            reason_code:
+              type: string
+              description: Stable `backend_*` key for `reason`.
+            reason_params:
+              type: object
+              additionalProperties: true
+            fallback_available:
+              type: boolean
+              description: A bounded copy could still meet the plan on this target.
+    RuntimeDirLayout:
+      type: string
+      description: >
+        Layout the deployment unit's runtime directory follows (contract 1.19.0).
+        `flat_runtime_dir` is the specified layout: a stable runtime directory, a
+        stable executable path, and all Cupbearer history outside it.
+        `legacy_releases_current` is the historical `releases/` + `current`
+        symlink layout: such a target stays inspectable and explicitly
+        migratable, but regular updates are frozen until its migration verifies.
+      enum: [legacy_releases_current, flat_runtime_dir]
+    DeployArtifactRef:
+      type: object
+      description: >
+        One declared artifact reference of a service (contract 1.19.0). A service
+        may deliver more than one executable (e.g. a Portal binary plus a PyBot
+        launch unit), so the manifest's single-value
+        `baremetal.artifact.source` gains the array form
+        `baremetal.artifacts[]`; `baremetal.artifact` remains accepted and, when
+        present alone, behaves exactly as before — it is the array's one entry.
+        When neither is declared the resolved behaviour is unchanged (the empty
+        configuration keeps its current meaning: channel-resolved latest for
+        `grail`-sourced projects, no artifact stage for the kinds that do not
+        declare one). No absolute host paths or credentials appear here.
+      required: [source]
+      properties:
+        source:
+          type: string
+          description: >
+            Artifact source kind: `local_path`, `ci_release` or `grail` (the
+            values already defined for `baremetal.artifact.source`).
+        unit:
+          type: string
+          description: >
+            Deployment-unit identifier this artifact belongs to (one executable
+            per unit). Empty means the project's primary unit.
+        platform:
+          type: string
+          description: Target platform selector (e.g. `linux-amd64`), when declared.
+        version:
+          type: string
+          description: Pinned version selector; empty resolves through the effective channel.
+        url:
+          type: string
+          description: >
+            Source locator for `local_path` / `ci_release` declarations (a
+            repository-relative path or a release asset URL), never a credential.
+        digest:
+          type: string
+          description: Expected `sha256:<64hex>` when the declaration pins one.
+    DeployOrchestrationLimits:
+      type: object
+      description: >
+        Effective orchestration limits (contract 1.19.0). `max_batch` bounds how
+        many deployment units one deploy or rollback request may plan and execute
+        at once; it is now a configuration value
+        (`orchestration.limits.max_batch`, default 500) instead of a fixed
+        constant, and the reported value is the one the service enforces.
+      properties:
+        max_batch:
+          type: integer
+          default: 500
+          description: >
+            Units allowed per run; a request that scopes more is refused with 400
+            `run_batch_too_large` before any preflight side effect.
+        source:
+          type: string
+          enum: [config, default]
+          description: Whether the operator configured it or the default applies.
+    DeployRefusal:
+      type: object
+      description: >
+        Envelope of a deploy-surface refusal added in contract 1.19.0 (snapshot,
+        merge, retention and backend refusals): the unchanged verbatim
+        `success` / `message` pair plus the stable `code` / `params` companion in
+        the contract 1.16.0 shape. Legacy clients read `message` and ignore the
+        pair; consumers localize by `code` and fall back to `message`.
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        code:
+          type: string
+          description: >
+            Stable lower_snake_case key (`snapshot_*`, `merge_*`,
+            `retention_*`, `backend_*` or `run_*`).
+        params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `code`.
+        error:
+          type: string
+          description: Legacy error-detail field (present on some error bodies).
     DiscoveryLiveSettings:
       type: object
       description: Read-only non-secret settings preview (shape unchanged by the i18n extension).
@@ -2264,6 +3417,52 @@ components:
         plan is approved), `applying`, `applied`, `failed` (an execution
         failed) and `rejected` (the policy refused the delivery).
       enum: [discovered, registered, pending-approval, approved, applying, applied, failed, rejected]
+    DeployDeliveryArtifact:
+      type: object
+      description: >
+        One artifact a delivery resolved for a service (contract 1.19.0). A service
+        that ships several executables reports one entry per deployment unit, so a
+        delivery no longer has to squeeze them into a single reference. The
+        singular fields on the delivery's own service entries keep their 1.18.0
+        meaning and stay filled from the primary unit for existing consumers, and
+        an empty array carries exactly the meaning an empty single-value reference
+        used to carry (the delivery resolved no artifact stage for that service).
+      required: [service, unit, version]
+      properties:
+        service: { type: string }
+        unit:
+          type: string
+          description: >
+            Deployment unit the artifact serves (one executable per unit); empty
+            means the service's primary unit.
+        version: { type: string }
+        source:
+          type: string
+          description: Artifact source kind (`local_path` | `ci_release` | `grail`).
+        source_code:
+          type: string
+          description: Stable `delivery_source_*` key for `source_label`.
+        source_params:
+          type: object
+          additionalProperties: true
+        source_label:
+          type: string
+          description: Verbatim human-readable origin text (unchanged since 1.13.0).
+        platform: { type: string }
+        digest:
+          type: string
+          description: 'Artifact digest (`sha256:<64hex>`), when the source pins one.'
+        size_bytes: { type: integer, format: int64 }
+        runtime_dir:
+          type: string
+          description: >
+            Stable runtime directory the artifact was staged into — a directory
+            plus its stable executable path, never a release symlink.
+        binary_path: { type: string }
+        channel: { type: string }
+        delivery_id:
+          type: string
+          description: Delivery that supplied this artifact, when it came from one.
     DeployDeliverySummary:
       type: object
       description: One discovered delivery in the list view (contract 1.18.0).
@@ -2324,6 +3523,17 @@ components:
           type: array
           items: { type: string }
           description: The `service_id` values carried by the delivery, in manifest order.
+        artifacts:
+          type: array
+          description: >
+            Artifact references the delivery resolves, one entry per deployment
+            unit (contract 1.19.0). This is the array form of the previous
+            per-service single artifact reference: a service with several
+            executables (e.g. a Portal binary plus a PyBot launch unit) lists them
+            all instead of only the primary one, and a delivery with a single
+            artifact per service reports the same facts it did before. Empty means
+            no artifact stage, unchanged from the empty single value.
+          items: { $ref: '#/components/schemas/DeployDeliveryArtifact' }
         plan: { $ref: '#/components/schemas/DeployDeliveryPlan' }
         approval: { $ref: '#/components/schemas/DeployDeliveryApproval' }
         executions:
@@ -2413,6 +3623,18 @@ components:
           items: { $ref: '#/components/schemas/OrchestrationStepRecord' }
         notes:
           type: array
+          items: { type: string }
+        snapshot_ids:
+          type: array
+          description: >
+            Baseline snapshots this attempt captured (contract 1.19.0), so a
+            delivery's execution history reaches the restore points it created.
+            A later deployment or snapshot deletion never rewrites these IDs, and
+            the snapshot records stay readable after the payload is released.
+          items: { type: string }
+        merge_job_ids:
+          type: array
+          description: Merge jobs the attempt left pending (contract 1.19.0).
           items: { type: string }
     DeployDeliveryApproveRequest:
       type: object
