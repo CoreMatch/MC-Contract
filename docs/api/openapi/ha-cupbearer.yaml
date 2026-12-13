@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.20.0
+  version: 1.21.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -202,10 +202,7 @@ info:
     `DELETE /api/v1/deploy/snapshots/{snapshot}` (an idempotent payload deletion
     that refuses with 409 while an operation needs the payload). All four are
     deploy-operator (X-Deploy-Token, fail-closed) surfaces, expose no host storage
-    path and no file contents, and are annotated `x-planned: true` because their
-    implementation has not landed: until it does the draft document stays the
-    behavioural authority for them, and the drift guard exempts only marked
-    routes. Extended in place, all additive: run and status details publish the
+    path and no file contents. Extended in place, all additive: run and status details publish the
     deferred merge job of each accepted update (parent and accepted state IDs,
     acceptance time, resolved interval with its source `user` / `project` /
     `default`, deadline, durable progress, dependencies and outcome — a job
@@ -258,7 +255,27 @@ info:
     is annotated `x-planned: true`: the implementation has not landed, the
     specification document stays the behavioural authority, and the drift guard
     exempts only marked routes. Code groups `mirror_*`, `sync_run_*` and
-    `catalog_*` are registered in `docs/api/error-codes.md`.
+    `catalog_*` is registered in `docs/api/error-codes.md`.
+
+    Since contract 1.21.0 the bare-metal runtime surface registered in 1.19.0 has
+    landed, so the four snapshot-catalogue routes lose their `x-planned` marker
+    and take part in the bidirectional route drift check. A snapshot is addressed
+    by its ID in the path **plus** the required `project` query parameter — the
+    deployment unit it belongs to: an ID alone is never enough to inspect, stream
+    or delete a payload, and a missing one refuses with 400
+    `snapshot_project_required`, an invalid filter or cursor with 400
+    `snapshot_filter_invalid` / `snapshot_cursor_invalid`. This version also
+    registers the explicit migration entry point the 1.19.0 layout freeze depends
+    on: `GET /api/v1/deploy/migrations` (the durable per-unit records, plus one
+    unit's read-only plan as `data.plan` when `project` is given) and
+    `POST /api/v1/deploy/migrate` (`project`, optional `dry_run`). A dry run and a
+    verified migration both answer 200 with a `MigrationRecord`; a unit that
+    cannot migrate answers 409 with its blockers in `data.plan` and changes
+    nothing, and a migration that started but did not verify answers 409 with the
+    frozen failed record — never a silent half-migration. The status report
+    publishes the same records as `data.migrations[]`. Refusal code
+    `layout_migration_required`, the plan blocker vocabulary and the record
+    reason vocabulary are registered in `docs/api/error-codes.md`.
 servers:
   - url: /
 
@@ -623,8 +640,7 @@ paths:
 
   /api/v1/deploy/snapshots:
     get:
-      x-planned: true
-      summary: List deployment snapshots (planned)
+      summary: List deployment snapshots
       description: >
         Catalogue of the recoverable baselines this instance recorded for
         bare-metal deployment units (bare-metal runtime specification section
@@ -674,9 +690,8 @@ paths:
           description: Orchestration disabled or deploy token not configured
 
   /api/v1/deploy/snapshots/{snapshot}:
-    x-planned: true
     get:
-      summary: Inspect one deployment snapshot (planned)
+      summary: Inspect one deployment snapshot
       description: >
         Full recorded scope of one snapshot: the deployment unit, target, source
         run, baseline version and digest, protected paths, capture backend,
@@ -692,6 +707,8 @@ paths:
         - deployToken: []
       parameters:
         - { name: snapshot, in: path, required: true, schema: { type: string } }
+        - { name: project, in: query, required: true, schema: { type: string },
+            description: Deployment unit the snapshot belongs to (an ID alone never addresses a payload) }
       responses:
         '200':
           description: Snapshot detail (payload may be gone)
@@ -703,6 +720,12 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/DeploymentSnapshotDetail' }
+        '400':
+          description: Missing `project`, or no snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
         '401':
           description: Invalid or missing X-Deploy-Token
         '404':
@@ -714,7 +737,7 @@ paths:
         '503':
           description: Orchestration disabled or deploy token not configured
     delete:
-      summary: Delete a snapshot payload (planned)
+      summary: Delete a snapshot payload
       description: >
         Removes the snapshot payload without restarting the service or
         Cupbearer, and is safe to repeat: deleting an already-deleted snapshot
@@ -730,6 +753,8 @@ paths:
         - deployToken: []
       parameters:
         - { name: snapshot, in: path, required: true, schema: { type: string } }
+        - { name: project, in: query, required: true, schema: { type: string },
+            description: Deployment unit the snapshot belongs to (an ID alone never addresses a payload) }
       responses:
         '200':
           description: Payload deleted (or already absent); record retained
@@ -741,6 +766,12 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/DeploymentSnapshotDetail' }
+        '400':
+          description: Missing `project`, or no snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
         '401':
           description: Invalid or missing X-Deploy-Token
         '404':
@@ -760,8 +791,7 @@ paths:
 
   /api/v1/deploy/snapshots/{snapshot}/download:
     get:
-      x-planned: true
-      summary: Stream a snapshot archive (planned)
+      summary: Stream a snapshot archive
       description: >
         Explicitly requested download of a self-contained restore archive,
         streamed from the backend snapshot: Cupbearer retains no local archive
@@ -782,6 +812,8 @@ paths:
         - deployToken: []
       parameters:
         - { name: snapshot, in: path, required: true, schema: { type: string } }
+        - { name: project, in: query, required: true, schema: { type: string },
+            description: Deployment unit the snapshot belongs to (an ID alone never addresses a payload) }
       responses:
         '200':
           description: Self-contained archive stream
@@ -800,6 +832,12 @@ paths:
           content:
             application/gzip:
               schema: { type: string, format: binary }
+        '400':
+          description: Missing `project`, or no snapshot ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
         '401':
           description: Invalid or missing X-Deploy-Token
         '404':
@@ -810,6 +848,116 @@ paths:
                 $ref: '#/components/schemas/DeployRefusal'
         '409':
           description: Payload is not available (expired, deleted or missing)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/migrations:
+    get:
+      summary: List legacy layout migrations
+      description: >
+        Durable record of every explicit legacy-layout migration this instance
+        performed or attempted (bare-metal runtime specification section 5): the
+        layout transition, whether the unit is still frozen, the releases recorded
+        into Cupbearer storage, the rollback target and what was cleared from the
+        unit. A deployment unit that was never migrated does not appear. When
+        `project` names a declared unit the response also carries that unit's
+        read-only migration plan (`data.plan`) — the same plan the migrate entry
+        point works from, so an operator sees why a unit cannot migrate before
+        touching it; an unknown unit refuses with 400 rather than answering with
+        an empty plan. Metadata only, no file contents. Strictly read-only;
+        requires deploy operator authorization like the other deploy surfaces
+        (fail-closed 503 when no token is configured).
+      security:
+        - deployToken: []
+      parameters:
+        - { name: project, in: query, schema: { type: string },
+            description: Also return this unit's explicit migration plan }
+      responses:
+        '200':
+          description: Migration records, plus one plan when a project was given
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployMigrationsData' }
+        '400':
+          description: No manifest declares this project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/migrate:
+    post:
+      summary: Migrate a legacy unit to the flat runtime layout
+      description: >
+        The single explicit entry point that lifts the regular-update freeze on a
+        `legacy_releases_current` unit (bare-metal runtime specification section
+        5; the freeze itself is surfaced as a preflight blocker
+        `layout_migration_required` and as `migration_required` on the manifest,
+        delivery and status views). Migration is never implicit: a frozen unit
+        stays inspectable and blocked until a run through this route verifies.
+        `dry_run` answers with the planned record and writes nothing at all. A
+        real run is reentrant and transactional — it records the on-disk releases
+        into Cupbearer storage, captures the protected baseline, flattens the live
+        bytes onto the stable executable path with a same-volume atomic rename,
+        repoints the launch reference, restarts and health-probes, reads back the
+        recorded digest, and only then clears the obsolete `current` / `releases`
+        entries, so the old launch target stays usable until verification passed.
+        Any failure leaves the record `failed`, the old launch target untouched
+        and the freeze in place; a unit that already verified returns its existing
+        record without changing anything again. Rollback is a recovery action, not
+        a regular update, and is never frozen by this rule. An in-flight
+        transaction or an unfinished migration of the same unit blocks a new
+        attempt rather than racing it. Auth: X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: { type: string, description: Deployment unit to migrate }
+                dry_run: { type: boolean, description: Compute the plan only; writes nothing }
+      responses:
+        '200':
+          description: Migration verified, or the plan of a dry run
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MigrationRecord' }
+        '400':
+          description: Invalid body, missing project, or no manifest declares it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '409':
+          description: >
+            The unit cannot be migrated yet — `code` is `layout_migration_required`
+            and `data.plan` carries the blockers while nothing was changed — or the
+            migration ran and did not verify, in which case `data` is the frozen
+            failed record and `code` is its `reason_code`.
           content:
             application/json:
               schema:
@@ -2834,6 +2982,15 @@ components:
             instance applied, each with its reason (contract 1.19.0).
           items: { $ref: '#/components/schemas/RetentionUsage' }
         limits: { $ref: '#/components/schemas/DeployOrchestrationLimits' }
+        migrations:
+          type: array
+          description: >
+            Legacy-layout migration records per deployment unit (contract 1.21.0;
+            bare-metal runtime specification section 5): the units this instance
+            has migrated, is mid-migrating, or failed to migrate. A unit that was
+            never migrated is absent here — its frozen state is reported by
+            `projects[].migration_required`.
+          items: { $ref: '#/components/schemas/MigrationRecord' }
     SnapshotAvailability:
       type: string
       description: >
@@ -3430,6 +3587,173 @@ components:
             fallback_available:
               type: boolean
               description: A bounded copy could still meet the plan on this target.
+    MigrationState:
+      type: string
+      description: >
+        How far one explicit legacy-layout migration got (contract 1.21.0).
+        `planned` is a plan-only dry run or a run that has not started changing
+        anything; `frozen` is the registered, still-frozen attempt; `flattened`
+        means the stable executable exists while verification continues;
+        `verifying` is restart plus health plus read-back; `verified` lifts the
+        freeze; `failed` keeps the freeze and leaves the old launch target in
+        place. A record never disappears on failure.
+      enum: [planned, frozen, flattened, verifying, verified, failed]
+    MigrationBlocker:
+      type: object
+      description: >
+        One reason a deployment unit cannot be migrated yet (contract 1.21.0). A
+        blocker is not a failure: the unit stays fully inspectable, its data and
+        configuration untouched, and regular updates stay frozen. An empty blocker
+        list is what makes `MigrationPlanView.migratable` true.
+      required: [reason, reason_code]
+      properties:
+        reason: { type: string }
+        reason_code:
+          type: string
+          description: >
+            Stable key: `already_flat`, `releases_unreadable`,
+            `no_active_version`, `source_executable_missing`, `source_unreadable`,
+            `protected_declaration`, `target_path_occupied`,
+            `migration_in_flight`, `journal_in_flight`.
+        reason_params:
+          type: object
+          additionalProperties: true
+    MigrationBackendProbe:
+      type: object
+      description: >
+        The storage-backend conclusion a flattening migration needs (contract
+        1.21.0, same probe vocabulary as `StorageBackendCapabilities`): the stable
+        executable is created by a same-volume atomic rename, so a migration that
+        cannot stay on one volume says so in its plan instead of copying bytes.
+      required: [backend, same_volume, atomic_rename]
+      properties:
+        backend: { $ref: '#/components/schemas/StorageBackend' }
+        same_volume: { type: boolean }
+        atomic_rename: { type: boolean }
+    MigrationPlanView:
+      type: object
+      description: >
+        The read-only plan for one unit's explicit migration (contract 1.21.0;
+        bare-metal runtime specification section 5). It states the layout found on
+        disk, the live version and executable it would flatten, the digest recorded
+        for verification, the stable target path, the on-disk releases and which of
+        them are recorded into Cupbearer storage, the declared protected paths, the
+        six phases the run goes through, and every blocker. No file contents;
+        nothing is changed by producing a plan.
+      required: [project, target, runtime_dir, layout, migratable, binary_path, steps]
+      properties:
+        project: { type: string }
+        target: { type: string }
+        runtime_dir: { type: string }
+        layout: { $ref: '#/components/schemas/RuntimeDirLayout' }
+        migratable:
+          type: boolean
+          description: True only when `blockers` is empty.
+        source_version: { type: string }
+        source_executable: { type: string }
+        source_sha256: { type: string }
+        binary_path:
+          type: string
+          description: Stable executable path the unit is moved onto.
+        releases:
+          type: array
+          items: { type: string }
+          description: Versions present in the legacy `releases/` directory.
+        recorded_releases:
+          type: array
+          items: { type: string }
+          description: Versions whose bytes are recorded into Cupbearer storage.
+        protected_paths:
+          type: array
+          items: { type: string }
+        steps:
+          type: array
+          items: { type: string }
+          description: >
+            The phases of one migration: `detect`, `plan`, `freeze`, `flatten`,
+            `verify`, `unfreeze`.
+        blockers:
+          type: array
+          items: { $ref: '#/components/schemas/MigrationBlocker' }
+        preflight: { $ref: '#/components/schemas/MigrationBackendProbe' }
+    MigrationRecord:
+      type: object
+      description: >
+        One durable migration record (contract 1.21.0), kept in Cupbearer's own
+        storage directory and never inside the deployment unit. It is the audit
+        trail of the freeze being lifted: the layout transition, the recorded
+        releases, the rollback target, what was cleared from the unit, and — for an
+        attempt that stopped — the reason it stopped with the freeze still in
+        effect. Timestamps are UTC.
+      required: [migration_id, project, target, state, frozen, layout_before,
+                 runtime_dir, binary_path, started_at, updated_at]
+      properties:
+        migration_id: { type: string }
+        project: { type: string }
+        target: { type: string }
+        state: { $ref: '#/components/schemas/MigrationState' }
+        frozen:
+          type: boolean
+          description: >
+            Whether regular updates of this unit stay frozen by this record. Only a
+            verified migration clears it.
+        layout_before: { $ref: '#/components/schemas/RuntimeDirLayout' }
+        layout_after: { $ref: '#/components/schemas/RuntimeDirLayout' }
+        runtime_dir: { type: string }
+        source_version: { type: string }
+        source_executable: { type: string }
+        source_sha256: { type: string }
+        binary_path: { type: string }
+        recorded_releases:
+          type: array
+          items: { type: string }
+        rollback_target:
+          type: string
+          description: >
+            Previous version the migrated unit can roll back to, when one is
+            retained.
+        removed_paths:
+          type: array
+          items: { type: string }
+          description: >
+            Obsolete legacy layout entries cleared after verification (only entries
+            confirmed to belong to the old layout; data and configuration never are).
+        tx_id:
+          type: string
+          description: Journal transaction this migration ran as.
+        snapshot_id:
+          type: string
+          description: Baseline captured before the layout was touched.
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/OrchestrationStepRecord' }
+        reason: { type: string }
+        reason_code:
+          type: string
+          description: >
+            Stable key for `reason`: `dry_run` on a plan-only record, otherwise the
+            stage that stopped the run — `journal_unavailable`,
+            `record_unwritable`, `history_record_failed`, `snapshot_failed`,
+            `flatten_failed`, `pointer_unwritable`, `launch_reconfig_failed`,
+            `restart_failed`, `health_failed`, `readback_mismatch`.
+        reason_params:
+          type: object
+          additionalProperties: true
+        started_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    DeployMigrationsData:
+      type: object
+      description: >
+        Body of `GET /api/v1/deploy/migrations` (contract 1.21.0): every durable
+        migration record, plus the read-only plan of one unit when `project` was
+        requested.
+      required: [migrations]
+      properties:
+        migrations:
+          type: array
+          items: { $ref: '#/components/schemas/MigrationRecord' }
+        plan: { $ref: '#/components/schemas/MigrationPlanView' }
     RuntimeDirLayout:
       type: string
       description: >
@@ -3515,12 +3839,21 @@ components:
           type: string
           description: >
             Stable lower_snake_case key (`snapshot_*`, `merge_*`,
-            `retention_*`, `backend_*`, `mirror_*`, `sync_run_*`, `catalog_*`
-            or `run_*`).
+            `retention_*`, `backend_*`, `layout_migration_required`, `mirror_*`,
+            `sync_run_*`, `catalog_*` or `run_*`).
         params:
           type: object
           additionalProperties: true
           description: Interpolation params for `code`.
+        data:
+          type: object
+          additionalProperties: true
+          description: >
+            Structured detail the refusal is about, when the refusal needs the
+            operator to act on it: the blockers of a refused migration
+            (`data.plan`), the snapshot record behind a catalogue refusal, the
+            frozen record behind a migration that failed mid-flight. Absent when
+            nothing further can be said than `code` / `params` already carry.
         error:
           type: string
           description: Legacy error-detail field (present on some error bodies).
