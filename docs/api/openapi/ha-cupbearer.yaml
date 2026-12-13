@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.21.0
+  version: 1.22.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -251,11 +251,21 @@ info:
     `POST` / `GET /v1/admin/nodes` and `DELETE /v1/admin/nodes/{node}` — and this
     file registers only the missing single-child view,
     `GET /api/v1/distribution/nodes/{node}`, which also states what revoking that
-    child would do to its next pull. Every route added by this contract version
-    is annotated `x-planned: true`: the implementation has not landed, the
-    specification document stays the behavioural authority, and the drift guard
-    exempts only marked routes. Code groups `mirror_*`, `sync_run_*` and
-    `catalog_*` is registered in `docs/api/error-codes.md`.
+    child would do to its next pull. Code groups `mirror_*`, `sync_run_*` and
+    `catalog_*` are registered in `docs/api/error-codes.md`.
+
+    Since contract 1.22.0 this group has landed in Cupbearer, so no operation in
+    this file carries `x-planned` any more and every path above takes part in the
+    bidirectional drift check. The marker stays reserved for future contract-first
+    work: it exempts only the operation that carries it, and the guard requires it
+    to disappear in the same change that lands the handler, so a route can never be
+    served while still counted as planned. The six catalogue pages are registered
+    root-relative (`/`, `/projects`, `/projects/{project}`,
+    `/releases/{project}/{version}`, `/status`, `/setup/downstream`) because the
+    mount prefix is configuration rather than a route — the node registers them
+    inside a group whose prefix comes from `website.base_path` (default
+    `/_mirror`) — so the drift guard extracts them from
+    `internal/distribution/website/router.go` next to the API router.
 
     Since contract 1.21.0 the bare-metal runtime surface registered in 1.19.0 has
     landed, so the four snapshot-catalogue routes lose their `x-planned` marker
@@ -2054,8 +2064,7 @@ paths:
 
   /:
     get:
-      x-planned: true
-      summary: Public catalogue overview page (planned)
+      summary: Public catalogue overview page
       description: >
         Anonymous HTML page of the public catalogue site (mirror & orchestration
         specification section 4): the projects this node publishes with their
@@ -2082,8 +2091,7 @@ paths:
 
   /projects:
     get:
-      x-planned: true
-      summary: All projects page (planned)
+      summary: All projects page
       description: >
         Anonymous HTML page listing every project the node publishes, with each
         project's latest published version per channel. Following the widely used
@@ -2102,8 +2110,7 @@ paths:
 
   /projects/{project}:
     get:
-      x-planned: true
-      summary: Project version list page (planned)
+      summary: Project version list page
       description: >
         Anonymous HTML page with the project's versions grouped by channel (newest
         first within each channel), each carrying its metadata and a link to the
@@ -2132,8 +2139,7 @@ paths:
 
   /releases/{project}/{version}:
     get:
-      x-planned: true
-      summary: Version detail page (planned)
+      summary: Version detail page
       description: >
         Anonymous HTML release page (mirror & orchestration specification section
         4): release notes, channel availability, supported platforms, the file list
@@ -2163,8 +2169,7 @@ paths:
 
   /status:
     get:
-      x-planned: true
-      summary: Node and sync status page (planned)
+      summary: Node and sync status page
       description: >
         Anonymous HTML status page: upstream identity and reachability, this node's
         identity, last sync, backlog and mirror failures, storage use, the supported
@@ -2182,8 +2187,7 @@ paths:
 
   /setup/downstream:
     get:
-      x-planned: true
-      summary: Downstream onboarding page (planned)
+      summary: Downstream onboarding page
       description: >
         Anonymous HTML page with the public onboarding facts of the admin node
         registry: whether this node accepts downstream registrations at all, its
@@ -2203,8 +2207,7 @@ paths:
 
   /api/v1/distribution/sync/runs:
     post:
-      x-planned: true
-      summary: Trigger or retry a mirror sync run (planned)
+      summary: Trigger or retry a mirror sync run
       description: >
         Starts a sync against the configured upstream, optionally scoped to a set
         of projects/channels, and retries the failures of the last run when
@@ -2301,8 +2304,7 @@ paths:
           description: Distribution is disabled on this listener
 
     get:
-      x-planned: true
-      summary: List persisted sync runs (planned)
+      summary: List persisted sync runs
       description: >
         Durable history of sync runs, newest first — the run records survive a
         restart, unlike an in-memory report. Cursor-paginated in this contract's
@@ -2347,8 +2349,7 @@ paths:
 
   /api/v1/distribution/mirror/policy:
     get:
-      x-planned: true
-      summary: Read the effective mirror policy (planned)
+      summary: Read the effective mirror policy
       description: >
         The whole configuration side of the mirror in one view: sync mode
         (pull/push), who manages it (`internal`, edited through this API, or
@@ -2388,8 +2389,7 @@ paths:
 
   /api/v1/distribution/mirror/policy/preview:
     post:
-      x-planned: true
-      summary: Preview a mirror policy change (planned)
+      summary: Preview a mirror policy change
       description: >
         Computes what a proposed change would do and changes nothing: per-field
         before/after with the layer each value comes from, the storage consequence
@@ -2439,8 +2439,7 @@ paths:
 
   /api/v1/distribution/mirror/policy/apply:
     post:
-      x-planned: true
-      summary: Apply a previewed mirror policy change (planned)
+      summary: Apply a previewed mirror policy change
       description: >
         Persists a previously previewed change (the body carries the
         `preview_digest`), writes the configuration through the same manager that
@@ -2528,8 +2527,7 @@ paths:
 
   /api/v1/distribution/nodes/{node}:
     get:
-      x-planned: true
-      summary: Inspect one downstream registration (planned)
+      summary: Inspect one downstream registration
       description: >
         Gap-fill companion on this node's own administration surface. The upstream
         protocol itself — list, register and revoke — is already contracted in

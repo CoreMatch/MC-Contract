@@ -440,6 +440,15 @@ check_set "Cascade-proxy" "$tmpdir/cascade-routes.txt" "$tmpdir/cascade-openapi.
 # Route source is internal/server/router.go; the deploy group registers with
 # its full /api/v1/deploy prefix (single-level Group, drift-extractable).
 extract_gin_routes "$CUPBEARER_DIR/internal/server/router.go" > "$tmpdir/cupbearer-routes.txt"
+# The public catalogue site lives in its own package and registers its paths
+# inside a group whose prefix is configuration (website.base_path, default
+# /_mirror), so the contract registers those six document routes root-relative
+# and they must be extracted here as well. Each extraction is already sorted,
+# but check_set diffs with comm, so the two lists have to be merged through
+# sort -u again; appending would leave the combined file unsorted and make
+# both directions report the same routes.
+extract_gin_routes "$CUPBEARER_DIR/internal/distribution/website/router.go" > "$tmpdir/cupbearer-site-routes.txt"
+sort -u "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-site-routes.txt" -o "$tmpdir/cupbearer-routes.txt"
 extract_openapi_routes "$CUPBEARER_YAML" > "$tmpdir/cupbearer-openapi.txt"
 
 # 2026-11-12：bootstrap 端点曾在此以 planned 清单豁免（契约先行窗口期）；
