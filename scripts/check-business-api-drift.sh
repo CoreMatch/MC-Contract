@@ -412,16 +412,10 @@ extract_openapi_routes "$CUPBEARER_YAML" > "$tmpdir/cupbearer-openapi.txt"
 # 2026-12-07：maintenance-view → webui 改名（契约 1.12.0）曾在此临时豁免；
 # 实现已随 Cupbearer 726ba7d 落在 main，豁免连根移除，双向全量比对。
 check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" impl-vs-contract
-# 2026-12-14：delivery 部署端点（契约 1.18.0）在此以 planned 清单豁免
-# （契约先行窗口期）；实现落地后必须连根删除——豁免清单本质是断链校验的
-# 后门，代码落地后必须删除，双向全量比对。
-cat > "$tmpdir/cupbearer-planned.txt" <<'EOF'
-GET /api/v1/deploy/deliveries
-GET /api/v1/deploy/deliveries/{delivery}
-POST /api/v1/deploy/deliveries/{delivery}/approve
-POST /api/v1/deploy/deliveries/{delivery}/apply
-EOF
-check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" contract-vs-impl "$tmpdir/cupbearer-planned.txt"
+# 2026-12-14：delivery 部署端点（契约 1.18.0）曾在此以 planned 清单豁免
+# （契约先行窗口期）；实现已随 HA-Cupbearer dfd0aa7（分支
+# feat/delivery-deploy-20261214）落地，豁免连根删除，双向全量比对。
+check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" contract-vs-impl
 
 # --- HASkinProxy ---
 # Route source is internal/router/router.go (CSL surface).
