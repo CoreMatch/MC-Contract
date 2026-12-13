@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grail API
-  version: 0.4.0
+  version: 0.5.0
   description: >
     Contract for Grail, the HA ecosystem's artifact distribution upstream:
     an origin plus tiered pull-only mirrors, publishing signed artifacts
@@ -81,6 +81,16 @@ info:
     unchanged `dist_delivery_artifact_digest_malformed`) checks the digest of
     every declared artifact, not just the singular one. No path, no error code
     and no pre-existing field changed.
+
+    0.5.0 (2026-12-14): node observation surface. `NodeInfo` gains the optional
+    `revoked`, `revoked_at`, `last_pull_at`, `last_pull_outcome` and
+    `last_pull_address` fields, which `GET /v1/admin/nodes` emits for the
+    revocation tombstone and the last pull it recorded from a child
+    (`last_pull_outcome` reuses the `SyncRunOutcomeClass` vocabulary of
+    `ha-cupbearer.yaml` 1.20.0). Every field is `omitempty` in the emitting
+    struct, so the four required fields keep the 0.4.0 shape and an old consumer
+    that ignores the additions is not misled — an absent `revoked` reads as not
+    revoked, an absent `last_pull_*` pair as never observed.
 servers:
   - url: /
 
@@ -1103,7 +1113,13 @@ components:
 
     NodeInfo:
       type: object
-      description: Public view of a node identity (public key and channel permissions).
+      description: >
+        Public view of a node identity (public key and channel permissions).
+        The revocation and last-observation fields below are additive: a node
+        that has never revoked a child, or never logged one pulling, simply
+        omits them, and a consumer that ignores them reads the 0.4.0 shape
+        unchanged. Revocation is a tombstone — the record stays visible with
+        `revoked` set while the credential stops working.
       properties:
         node_id: { type: string }
         public_key: { type: string }
@@ -1111,6 +1127,30 @@ components:
           type: array
           items: { type: string }
         created: { type: string }
+        revoked:
+          type: boolean
+          description: >
+            True when this registration was revoked on this node: the record is
+            kept as a tombstone, the credential no longer authenticates.
+        revoked_at:
+          type: string
+          format: date-time
+          description: When the registration was revoked; absent while it is live.
+        last_pull_at:
+          type: string
+          format: date-time
+          description: Last observed pull from this child; absent when it never pulled.
+        last_pull_outcome:
+          type: string
+          enum: [pending, ok, partial, auth, verification, connectivity, storage]
+          description: >
+            Outcome axis of that pull — the same vocabulary as
+            `SyncRunOutcomeClass` in `ha-cupbearer.yaml` (contract 1.20.0).
+        last_pull_address:
+          type: string
+          description: >
+            Coarse source address of the child's last pull. An address hint for
+            operators, not an identity assertion.
       required: [node_id, public_key, channels, created]
 
   securitySchemes:
