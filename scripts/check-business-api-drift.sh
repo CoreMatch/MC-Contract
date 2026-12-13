@@ -466,15 +466,10 @@ extract_gin_routes "$GRAIL_SRC_DIR/server/router.go" > "$tmpdir/grail-routes.txt
 extract_openapi_routes "$GRAIL_YAML" > "$tmpdir/grail-openapi.txt"
 
 check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" impl-vs-contract
-# 2026-12-14：delivery 交付记录端点（契约 0.3.0）在此以 planned 清单豁免
-# （契约先行窗口期）；实现落地后必须连根删除——豁免清单本质是断链校验的
-# 后门，代码落地后必须删除，双向全量比对。
-cat > "$tmpdir/grail-planned.txt" <<'EOF'
-GET /v1/deliveries
-POST /v1/deliveries
-GET /v1/deliveries/{delivery}
-EOF
-check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" contract-vs-impl "$tmpdir/grail-planned.txt"
+# 2026-12-14：delivery 交付记录端点（契约 0.3.0）曾在此以 planned 清单豁免
+# （契约先行窗口期）；实现已随 HA-Cupbearer ef9b713 落地，豁免连根移除——
+# 豁免清单本质是断链校验的后门，代码落地后必须删除，双向全量比对。
+check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" contract-vs-impl
 
 if [[ "$DRIFT_FOUND" -eq 1 ]]; then
   echo "Business API drift detected."
