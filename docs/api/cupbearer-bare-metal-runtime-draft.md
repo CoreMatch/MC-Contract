@@ -1,6 +1,6 @@
 # Cupbearer bare-metal runtime and rollback specification
 
-Specification, 2026-12-14. Section 8 records the owner decisions. The [published OpenAPI contract](openapi/ha-cupbearer.yaml) applies until the corresponding changes are released.
+Specification, 2026-12-14. Section 8 records the owner decisions. Sections 9 and 10 specify snapshot management and propose a change to snapshot storage. The [published OpenAPI contract](openapi/ha-cupbearer.yaml) applies until the corresponding changes are released.
 
 ## 1. Runtime directory
 
@@ -23,7 +23,7 @@ Each deployment unit manages exactly one executable and has its own deploy and r
 - A project may declare the files and directory trees it needs backed up before an executable update. The declaration opts those paths into deployment recovery. Preflight shows the paths and destination, validates access and available space, and requires explicit project ownership. A declared path must resolve within the target's authorized roots. Capture directory contents recursively, record missing paths and the metadata needed for restoration, and preserve symbolic links without following them outside the authorized paths.
 - Complete and verify the backup before replacing the executable. Take a consistent snapshot of the declared paths. If that requires quiescing writers, the deployment plan must account for the resulting interruption. A failed or inconsistent backup blocks replacement. Keep the complete snapshot in Cupbearer-owned transaction storage outside the runtime directory until verification or recovery completes.
 - If the candidate fails and automatic recovery runs, quiesce writers to the declared paths, restore the previous executable from binary history, and restore the declared paths from the transaction snapshot before starting the previous version. Restoration is limited to the declared paths. Record binary, file, and service verification outcomes. If automatic recovery is disabled or the service still fails verification after recovery, use the ordinary failed-run status and retain the snapshot. Handle a partial restore as an unfinished recovery, with enough state to retry safely.
-- After acceptance succeeds, move the snapshot to a private, per-run location under `/tmp` or the project-designated temporary directory outside the runtime directory. Record its location on the run. If the move fails, keep the complete snapshot at its original location, record the cleanup failure, and allow the move to be retried. Temporary storage may be cleaned independently of Cupbearer's executable history.
+- After acceptance succeeds, move the snapshot to a private, per-run location under `/tmp` or the project-designated temporary directory outside the runtime directory. Record its ID on the run. If the move fails, keep the complete snapshot at its original location, record the cleanup failure, and allow the move to be retried. Temporary storage may be cleaned independently of Cupbearer's executable history. Section 10 proposes replacing this relocation step with in-place retention.
 
 ## 4. Deploy and rollback
 
@@ -43,7 +43,7 @@ Samuel Portal is the motivating example. Its observed Portal layout was `current
 
 ## 6. Contract compatibility
 
-The proposal reuses existing deploy, status, preflight, and rollback operations. The current OpenAPI descriptions still specify a version directory and `current` symlink. Once decisions are approved, update the manifest contract and the relevant OpenAPI descriptions for the new layout, including status and failure handling. Confirm compatibility with the WebUI and both manager adapters before rollout. This draft introduces no live API or manifest changes.
+The proposal reuses existing deploy, status, preflight, and rollback operations and adds the snapshot operations in §9. The current OpenAPI descriptions still specify a version directory and `current` symlink. Once decisions are approved, update the manifest contract and the relevant OpenAPI descriptions for the new layout, including status and failure handling. Confirm compatibility with the WebUI and both manager adapters before rollout. This specification introduces no live API or manifest changes.
 
 ## 7. Acceptance criteria
 
@@ -58,6 +58,9 @@ The proposal reuses existing deploy, status, preflight, and rollback operations.
 | Interruption and concurrent requests | Interrupt at staging, replacement, restart, and verification boundaries. On recovery, reconcile the actual file and process without overwriting the only recoverable copy. Concurrent operations on the same target do not interleave. |
 | Separate filesystems | Replacement uses verified staging on the destination filesystem outside the runtime directory. Preflight blocks when the target cannot support that arrangement. |
 | Legacy adoption | Exercise Tinyvisor and aaPanel. A regular update is blocked before migration. After explicit migration, the stable path launches a verified process, retained history supports rollback, and service-owned paths and files survive cleanup. |
+| Snapshot catalogue and download | List and inspect a snapshot by ID without restarting a service. Download a self-contained archive and check it against the recorded paths and metadata. Loss of a temporary payload is visible in the catalogue. |
+| Snapshot deletion | Delete an available snapshot without restarting the service or Cupbearer. An in-flight restore or deployment cannot lose its snapshot to a concurrent deletion. A download either completes against a pinned snapshot or reports failure. Run history and binary-only rollback remain available after deletion. |
+| Incremental storage, if adopted | On ext4, take two snapshots of a bounded tree after changing one file. The second stores the new data and metadata only, and each can be exported and restored independently of the other snapshot's catalogue entry. A size limit aborts capture before any executable replacement. |
 
 ## 8. Owner decisions
 
@@ -68,3 +71,33 @@ The proposal reuses existing deploy, status, preflight, and rollback operations.
 | D3 | Deployment unit | One executable per unit. Units deploy and roll back independently. |
 | D4 | Declared paths | Take a complete pre-update backup of project-declared files and directories. Move the backup to `/tmp` or the project's temporary directory after acceptance. A failure that remains after recovery follows ordinary failure handling. |
 | D5 | Manual rollback after acceptance | Restore only the executable by default. The operator may explicitly select a still-available snapshot to restore the declared files and directories. |
+| D6 | Snapshot management | Provide a dedicated operator entry to list, inspect, download, and delete existing snapshots without restarting any service. |
+
+## 9. Snapshot management
+
+Expose a **Snapshots** view in Cupbearer WebUI, accessible from a deployment unit and its run history. The catalogue uses stable snapshot IDs. Each entry shows its deployment unit, source run, creation time, baseline version and digest, protected paths, logical size, and availability. Report physical usage when the backend can attribute it. A snapshot can remain inspectable when its payload has expired, was deleted, or is missing. Keep those states distinguishable from an available snapshot.
+
+| Proposed API | Behavior |
+| --- | --- |
+| `GET /api/v1/deploy/snapshots` | List snapshots with pagination and filters for project, deployment target, source run, and availability. |
+| `GET /api/v1/deploy/snapshots/{id}` | Return the recorded scope, backend, size, availability, and whether the snapshot is eligible for restore or protected by an operation. Show the reason when an action is unavailable. |
+| `GET /api/v1/deploy/snapshots/{id}/download` | Export a self-contained archive on demand. Include the captured bytes and a manifest with baseline identity, relative entries, integrity information, and restoration metadata including originally absent paths. Stream the export where possible and release any temporary export storage after completion or cancellation. |
+| `DELETE /api/v1/deploy/snapshots/{id}` | Delete the snapshot payload without a restart. Repeat deletion safely. Preserve the audit record and references from deployment runs. Return a conflict while a deployment, rollback, or download holds the snapshot. |
+
+All four operations require deploy operator authorization. They address Cupbearer-registered snapshot IDs only. The catalogue reports metadata without exposing file contents or raw host storage paths. Downloads can contain application secrets and use authenticated, non-cacheable responses. Record download and deletion attempts and outcomes with the available operator identity and snapshot ID. The backend pins the snapshot for the duration of a consumer operation. With a deduplicating backend, deletion removes the snapshot reference and reclaims only unreferenced content. Snapshot deletion leaves executable history and active process state intact.
+
+## 10. Capture and storage options
+
+Treat scope, storage efficiency, and isolation during acceptance as separate properties. A snapshot is a complete recoverable view of the protected state. Its storage can share bytes with other snapshots. Export creates a standalone archive only on request.
+
+**Protect a state root.** Prefer one explicitly designated, service-owned directory for rollback-sensitive state. A service with that layout declares one root and can add files to it without changing the snapshot declaration. Preflight can propose candidates from existing `facts.data_dirs` and `facts.config` declarations. The project confirms the protection boundary. Ordinary logs, caches, and external state keep their existing owners and recovery procedures. Report the expected capture scope, size, available capacity, and consistency requirements before an update. A capability or size limit that prevents protecting the declared scope blocks the update with a specific reason.
+
+| Technique | Fit and limits |
+| --- | --- |
+| Incremental capture with content deduplication | Recommended on the existing ext4 hosts. Keep a manifest per snapshot and store unchanged bytes once across snapshots. The first capture still reads the baseline, and subsequent capture work depends on what the backend can safely detect as unchanged. Use a mature snapshot backend if it fits the restore semantics. [Restic backup design](https://restic.readthedocs.io/en/stable/040_backup.html). |
+| Filesystem copy-on-write | Use a native read-only snapshot when the protected state is already a suitable subvolume. File reflinks are another option on supported mounts and share data within the same mounted filesystem. Reflinking a tree file by file still requires a consistency boundary and nested subvolumes need their own capture. [Btrfs subvolumes](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html), [Linux reflink API](https://www.man7.org/linux/man-pages/man2/FICLONERANGE.2const.html). |
+| Isolated writes during acceptance | Consider for services whose local mutable state is isolated and whose acceptance environment controls traffic, workers, and external writes. Run the candidate with a private writable view. Discard it on failure. For promotion, quiesce writers, confirm the live baseline has not changed, and promote a complete state generation through an atomic pointer or directory switch outside the runtime tree. [Linux OverlayFS documentation](https://docs.kernel.org/filesystems/overlayfs.html). |
+
+OverlayFS can collect additions, changes, and deletion markers in an upper layer. It can copy an entire file into that layer on first write, and concurrent changes to the underlying tree can invalidate the view. The upper tree alone is not a complete filesystem or a safe merge onto live state. A promotion must preserve deletions, renames, and metadata and recover from interruption. Filesystem isolation covers only writes that reach the isolated state root. Databases, queues, HTTP calls, and other external effects need service-owned isolation or compatibility. Treat isolated acceptance as an opt-in extension and verify these boundaries before enabling promotion. [Linux OverlayFS documentation](https://docs.kernel.org/filesystems/overlayfs.html).
+
+**Proposed storage change, pending owner approval.** Keep captured snapshots in the Cupbearer-managed repository outside the runtime directory. Acceptance releases the deployment's hold on the snapshot and makes it available for operator deletion. A configured on-disk temporary repository can control retention. Use `/tmp` for optional disposable exports only. On `www.lan`, `/srv/samuel-portal-go` and `/www/wwwroot` are on ext4, and `/tmp` is tmpfs. Materializing and moving a full archive there would consume a second copy in memory-backed storage and would lose the repository's shared-byte representation. Until approved, the relocation rule in §3 remains the selected policy.
