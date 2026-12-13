@@ -412,7 +412,16 @@ extract_openapi_routes "$CUPBEARER_YAML" > "$tmpdir/cupbearer-openapi.txt"
 # 2026-12-07：maintenance-view → webui 改名（契约 1.12.0）曾在此临时豁免；
 # 实现已随 Cupbearer 726ba7d 落在 main，豁免连根移除，双向全量比对。
 check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" impl-vs-contract
-check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" contract-vs-impl
+# 2026-12-14：delivery 部署端点（契约 1.18.0）在此以 planned 清单豁免
+# （契约先行窗口期）；实现落地后必须连根删除——豁免清单本质是断链校验的
+# 后门，代码落地后必须删除，双向全量比对。
+cat > "$tmpdir/cupbearer-planned.txt" <<'EOF'
+GET /api/v1/deploy/deliveries
+GET /api/v1/deploy/deliveries/{delivery}
+POST /api/v1/deploy/deliveries/{delivery}/approve
+POST /api/v1/deploy/deliveries/{delivery}/apply
+EOF
+check_set "HA-Cupbearer" "$tmpdir/cupbearer-routes.txt" "$tmpdir/cupbearer-openapi.txt" contract-vs-impl "$tmpdir/cupbearer-planned.txt"
 
 # --- HASkinProxy ---
 # Route source is internal/router/router.go (CSL surface).
@@ -457,7 +466,15 @@ extract_gin_routes "$GRAIL_SRC_DIR/server/router.go" > "$tmpdir/grail-routes.txt
 extract_openapi_routes "$GRAIL_YAML" > "$tmpdir/grail-openapi.txt"
 
 check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" impl-vs-contract
-check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" contract-vs-impl
+# 2026-12-14：delivery 交付记录端点（契约 0.3.0）在此以 planned 清单豁免
+# （契约先行窗口期）；实现落地后必须连根删除——豁免清单本质是断链校验的
+# 后门，代码落地后必须删除，双向全量比对。
+cat > "$tmpdir/grail-planned.txt" <<'EOF'
+GET /v1/deliveries
+POST /v1/deliveries
+GET /v1/deliveries/{delivery}
+EOF
+check_set "Grail" "$tmpdir/grail-routes.txt" "$tmpdir/grail-openapi.txt" contract-vs-impl "$tmpdir/grail-planned.txt"
 
 if [[ "$DRIFT_FOUND" -eq 1 ]]; then
   echo "Business API drift detected."
