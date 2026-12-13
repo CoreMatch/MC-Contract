@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.19.0
+  version: 1.20.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -158,8 +158,9 @@ info:
     legacy clients can ignore every companion field. Codes are stable
     lower_snake_case, grouped by subsystem prefix (`validate_`,
     `preflight_`, `discovery_`, `run_`, `container_`, `docker_`, `dist_`,
-    `panel_`, `bootstrap_`, and from 1.19.0 `snapshot_`, `merge_`,
-    `retention_` and `backend_` — registered as groups in
+    `panel_`, `bootstrap_`, from 1.19.0 `snapshot_`, `merge_`,
+    `retention_` and `backend_`, and from 1.20.0 `mirror_`, `sync_run_` and
+    `catalog_*` — registered as groups in
     `docs/api/error-codes.md`, authoritative lists live in the upstream
     `internal/` packages) plus five server-layer refusal codes
     (`rollback_not_available`, `release_channel_invalid`,
@@ -225,6 +226,39 @@ info:
     reports it as `limits` and run / rollback refuse a larger scope with 400
     `run_batch_too_large`. Refusal code groups `snapshot_*`, `merge_*`,
     `retention_*` and `backend_*` are registered in `docs/api/error-codes.md`.
+
+    Since contract 1.20.0 this file additionally registers the public catalogue
+    site and the mirror administration surface specified in
+    `docs/api/cupbearer-mirror-and-orchestration.md` (sections 3 and 4). The
+    catalogue pages are document endpoints served anonymously as `text/html`
+    over standard HTTP — `/`, `/projects`, `/projects/{project}`,
+    `/releases/{project}/{version}`, `/status` and `/setup/downstream` — with
+    standard status codes and no panel session and no
+    `{success, message, data}` envelope, because a public page has to stay
+    readable in a browser and to a plain HTTP client alike; refusals carry the
+    `catalog_*` code where a machine-readable hint is useful. The mirror
+    administration face is JSON on the operator listener (X-Deploy-Token plus
+    the distribution administration credential, fail-closed):
+    `POST /api/v1/distribution/sync/runs` triggers or retries a sync and returns
+    the run in flight instead of starting a second one (one active run per
+    node), `GET /api/v1/distribution/sync/runs` pages the durable run history
+    with each outcome classified on the axis an operator acts on (`auth` /
+    `verification` / `connectivity` / `storage`, plus `ok` / `partial`),
+    `GET /api/v1/distribution/mirror/policy` reports the effective policy and
+    who manages it, and `POST .../policy/preview` / `POST .../policy/apply`
+    change it only after the operator has seen its impact (apply requires the
+    preview digest, so nothing is applied on stale information). Externally
+    managed configuration is read-only here and refuses with 409
+    `mirror_managed_externally`. On the downstream-registry side the upstream
+    protocol itself stays where it is contracted — `grail.yaml` owns
+    `POST` / `GET /v1/admin/nodes` and `DELETE /v1/admin/nodes/{node}` — and this
+    file registers only the missing single-child view,
+    `GET /api/v1/distribution/nodes/{node}`, which also states what revoking that
+    child would do to its next pull. Every route added by this contract version
+    is annotated `x-planned: true`: the implementation has not landed, the
+    specification document stays the behavioural authority, and the drift guard
+    exempts only marked routes. Code groups `mirror_*`, `sync_run_*` and
+    `catalog_*` are registered in `docs/api/error-codes.md`.
 servers:
   - url: /
 
@@ -1870,6 +1904,528 @@ paths:
                     description: Interpolation params for `message_code`.
                   data: { $ref: '#/components/schemas/WebUISupervisionStatus' }
 
+  /:
+    get:
+      x-planned: true
+      summary: Public catalogue overview page (planned)
+      description: >
+        Anonymous HTML page of the public catalogue site (mirror & orchestration
+        specification section 4): the projects this node publishes with their
+        latest published version per channel, a link to every version detail page
+        and the platform file list, and the node status summary. It is a document
+        endpoint served with `text/html` over standard HTTP — no panel session, no
+        `{success, message, data}` envelope and no machine code on the page body —
+        because the page has to stay readable in a browser, in a text browser and
+        by an agent on a locked-down host that has neither a browser nor Node. The
+        same page contract is served by a Grail origin and by a downstream
+        Cupbearer, so nothing in it reveals whether this node is the origin or a
+        mirror. Pages are presentable in any public deployment mode; limited mode
+        hides the projects that are not exposed rather than rendering an error.
+        Registered root-relative: the site is mounted on the configured website
+        base path of the distribution listener.
+      responses:
+        '200':
+          description: Overview page
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: Website exposure is off on this node (`catalog_website_not_exposed`)
+
+  /projects:
+    get:
+      x-planned: true
+      summary: All projects page (planned)
+      description: >
+        Anonymous HTML page listing every project the node publishes, with each
+        project's latest published version per channel. Following the widely used
+        release-page shape, one row per project: name, description, newest
+        release/candidate/ci version and a link to the project's version list.
+        Document endpoint (`text/html`, standard HTTP, no panel envelope); see
+        `/` for the shared rules.
+      responses:
+        '200':
+          description: Project list page
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: Website exposure is off on this node
+
+  /projects/{project}:
+    get:
+      x-planned: true
+      summary: Project version list page (planned)
+      description: >
+        Anonymous HTML page with the project's versions grouped by channel (newest
+        first within each channel), each carrying its metadata and a link to the
+        version detail page. A project that is not published here, or one hidden by
+        limited-mode filtering, answers 404; the page never lists a version this
+        node cannot actually serve, and integrity information shown here is the
+        digest the node holds. Document endpoint (`text/html`, standard HTTP, no
+        panel envelope).
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: channel, in: query, schema: { type: string, enum: [release, candidate, ci] }, description: Restrict the grouping to one channel }
+      responses:
+        '200':
+          description: Version list page
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: No such published project, or hidden by limited-mode filtering
+          headers:
+            X-Error-Code:
+              schema: { type: string }
+              description: '`catalog_project_not_found` or `catalog_website_not_exposed`'
+        '503':
+          description: Catalogue index is unavailable (`catalog_index_unavailable`)
+
+  /releases/{project}/{version}:
+    get:
+      x-planned: true
+      summary: Version detail page (planned)
+      description: >
+        Anonymous HTML release page (mirror & orchestration specification section
+        4): release notes, channel availability, supported platforms, the file list
+        with size and digest, the download links this node serves, and the
+        integrity verification information. Release notes are the stored text only
+        — never derived from changelog files or commit messages, because
+        changelog handling is the user's own workflow. A yanked or deprecated
+        version keeps its page and states that condition on it. Document endpoint
+        (`text/html`, standard HTTP, no panel envelope); the download links point at
+        the node-facing artifact route, whose digest and signature rules are
+        contracted in `grail.yaml`.
+      parameters:
+        - { name: project, in: path, required: true, schema: { type: string } }
+        - { name: version, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Version detail page
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: No such published version, or hidden by limited-mode filtering
+          headers:
+            X-Error-Code:
+              schema: { type: string }
+              description: '`catalog_release_not_found` or `catalog_project_not_found`'
+
+  /status:
+    get:
+      x-planned: true
+      summary: Node and sync status page (planned)
+      description: >
+        Anonymous HTML status page: upstream identity and reachability, this node's
+        identity, last sync, backlog and mirror failures, storage use, the supported
+        and active state-backends, and the website exposure mode — the operational
+        half of the operator view described by the specification's section 4
+        checklist. It is deliberately public and factual; credentials, keys, raw
+        host paths and per-unit secrets never appear on it. Document endpoint
+        (`text/html`, standard HTTP, no panel envelope).
+      responses:
+        '200':
+          description: Status page
+          content:
+            text/html:
+              schema: { type: string }
+
+  /setup/downstream:
+    get:
+      x-planned: true
+      summary: Downstream onboarding page (planned)
+      description: >
+        Anonymous HTML page with the public onboarding facts of the admin node
+        registry: whether this node accepts downstream registrations at all, its
+        sync endpoint, the access type it expects, the base URL a downstream
+        configures, and where to obtain the public key for verification. It carries
+        no secret: a registration token is issued by the admin surface
+        (`POST /v1/admin/nodes`, contracted in `grail.yaml`) and is shown once there.
+        Document endpoint (`text/html`, standard HTTP, no panel envelope).
+      responses:
+        '200':
+          description: Onboarding page
+          content:
+            text/html:
+              schema: { type: string }
+        '404':
+          description: Node registration is not supported on this node
+
+  /api/v1/distribution/sync/runs:
+    post:
+      x-planned: true
+      summary: Trigger or retry a mirror sync run (planned)
+      description: >
+        Starts a sync against the configured upstream, optionally scoped to a set
+        of projects/channels, and retries the failures of the last run when
+        `retry_failed` is set. One run is active per node: a trigger that arrives
+        while a run is in flight returns the activity token of the current run
+        rather than starting a second one, so a scheduled tick and an operator
+        click cannot interleave. Publication is staged — content is applied from a
+        staging area and only becomes live once verified, so an interrupted run
+        never leaves a half-applied state. Auth: distribution administration
+        credential plus X-Deploy-Token, like the other operator surfaces on this
+        node (fail-closed).
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Empty body means a full sync of every subscription.
+              properties:
+                scope:
+                  type: object
+                  properties:
+                    projects:
+                      type: array
+                      items: { type: string }
+                    channels:
+                      type: array
+                      items: { type: string, enum: [release, candidate, ci] }
+                retry_failed:
+                  type: boolean
+                  description: Retry only what the previous run failed, where it can.
+                force_full:
+                  type: boolean
+                  description: >
+                    Ignore the incremental cursor and reconcile the whole
+                    subscription (a verification pass, not a re-download of
+                    unchanged blobs).
+      responses:
+        '200':
+          description: Run accepted (newly started, or already in flight)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [run]
+                        properties:
+                          run: { $ref: '#/components/schemas/SyncRun' }
+                          already_active:
+                            type: boolean
+                            description: >
+                              A run was in progress, so this request attached to it
+                              instead of starting another.
+        '202':
+          description: Run started and is still in progress
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          run: { $ref: '#/components/schemas/SyncRun' }
+        '400':
+          description: Invalid scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Missing or wrong administration credential
+        '403':
+          description: The credential is not allowed to trigger syncs
+        '409':
+          description: >
+            Sync cannot run as asked (`mirror_not_configured`,
+            `mirror_managed_externally`, or a conflict the node will not resolve by
+            itself)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Distribution is disabled on this listener
+
+    get:
+      x-planned: true
+      summary: List persisted sync runs (planned)
+      description: >
+        Durable history of sync runs, newest first — the run records survive a
+        restart, unlike an in-memory report. Cursor-paginated in this contract's
+        existing shape. Every entry classifies its outcome into the four axes an
+        operator acts on: `auth` (the credential or registration is not accepted),
+        `verification` (signature, digest or monotonic sequence failed, so the
+        candidate was not applied), `connectivity` (the upstream could not be
+        reached) and `storage` (the run could not stage or publish), plus `ok` and
+        `partial`. Verbatim detail rides with the classification as
+        `detail` / `detail_code` / `detail_params`. Read-only; the history itself is
+        never rewritten by a later run.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [running, succeeded, partial, failed] } }
+        - { name: outcome_class, in: query, schema: { $ref: '#/components/schemas/SyncRunOutcomeClass' } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Sync run page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SyncRunsPage' }
+        '400':
+          description: Invalid filter or cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Missing or wrong administration credential
+        '503':
+          description: Distribution is disabled on this listener
+
+  /api/v1/distribution/mirror/policy:
+    get:
+      x-planned: true
+      summary: Read the effective mirror policy (planned)
+      description: >
+        The whole configuration side of the mirror in one view: sync mode
+        (pull/push), who manages it (`internal`, edited through this API, or
+        `external`, where the config file is the only writer and the write routes
+        refuse with 409 `mirror_managed_externally`), the upstream identity and
+        endpoint with the public key in use, the schedule (period, jitter,
+        startup check) and bandwidth limits, the per-project channel subscriptions
+        with their selectors, the storage rules (`retain_unlisted`,
+        `allow_missing_declared`), the website exposure mode and project filter,
+        the node-registration facts a downstream needs, and the pending/next run
+        plus a summary of the last one. Secrets are never returned — an
+        authentication secret is reported as presence and type only. Read-only.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      responses:
+        '200':
+          description: Effective mirror policy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MirrorPolicyView' }
+        '401':
+          description: Missing or wrong administration credential
+        '404':
+          description: Mirroring is not configured on this node (`mirror_not_configured`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Distribution is disabled on this listener
+
+  /api/v1/distribution/mirror/policy/preview:
+    post:
+      x-planned: true
+      summary: Preview a mirror policy change (planned)
+      description: >
+        Computes what a proposed change would do and changes nothing: per-field
+        before/after with the layer each value comes from, the storage consequence
+        (extra or reclaimable bytes, with the retention rules that would apply),
+        the publication consequence (versions that would stop being served here,
+        content that becomes public or hidden), whether existing local content
+        would be removed, and whether a resync or a full reconcile is required
+        afterwards. The result is bound to a `digest` that
+        `POST /api/v1/distribution/mirror/policy/apply` requires, so an operator
+        applies exactly the change they were shown and nothing that a concurrent
+        edit slipped in.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MirrorPolicyPatch' }
+      responses:
+        '200':
+          description: Impact preview (no side effect)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MirrorPolicyPreview' }
+        '400':
+          description: Invalid proposed policy (`mirror_policy_invalid`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Missing or wrong administration credential
+        '409':
+          description: Managed externally (`mirror_managed_externally`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Distribution is disabled on this listener
+
+  /api/v1/distribution/mirror/policy/apply:
+    post:
+      x-planned: true
+      summary: Apply a previewed mirror policy change (planned)
+      description: >
+        Persists a previously previewed change (the body carries the
+        `preview_digest`), writes the configuration through the same manager that
+        owns the file when the node is internally managed, and reports where the
+        change lands. It refuses with 409 `mirror_policy_preview_stale` when the
+        effective policy moved since the preview, so a change can never be applied
+        on stale information. A change that fails part way leaves the previous
+        policy in force and says so; an applied change can be reverted by applying
+        the previous preview. Changing website exposure takes effect for the
+        catalogue pages without a restart; changing a subscription takes effect on
+        the next run and reports whether one was started.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/MirrorPolicyPatch'
+                - type: object
+                  required: [preview_digest]
+                  properties:
+                    preview_digest:
+                      type: string
+                      description: The `digest` returned by the preview of this change.
+                    sync_now:
+                      type: boolean
+                      description: >
+                        Start a run once the change is in force (default false, so
+                        applying a policy never surprises an operator with traffic).
+      responses:
+        '200':
+          description: Change applied
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [policy]
+                        properties:
+                          policy: { $ref: '#/components/schemas/MirrorPolicyView' }
+                          applied_at: { type: string, format: date-time }
+                          config_path:
+                            type: string
+                            description: >
+                              Where the change was written, when the node manages
+                              its own configuration file.
+                          previous_digest:
+                            type: string
+                            description: Digest to apply in order to revert this change.
+                          run:
+                            description: The run started by `sync_now`, when one was started.
+                            allOf:
+                              - $ref: '#/components/schemas/SyncRun'
+                          notes:
+                            type: array
+                            items: { $ref: '#/components/schemas/I18nMessage' }
+        '400':
+          description: Invalid policy (`mirror_policy_invalid`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '401':
+          description: Missing or wrong administration credential
+        '403':
+          description: The credential may not change configuration
+        '409':
+          description: >
+            Not applied (`mirror_managed_externally`,
+            `mirror_policy_preview_stale`, `mirror_policy_digest_mismatch`); the
+            previous policy remains in force
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Distribution is disabled on this listener
+
+  /api/v1/distribution/nodes/{node}:
+    get:
+      x-planned: true
+      summary: Inspect one downstream registration (planned)
+      description: >
+        Gap-fill companion on this node's own administration surface. The upstream
+        protocol itself — list, register and revoke — is already contracted in
+        `grail.yaml` as `POST` / `GET /v1/admin/nodes` and
+        `DELETE /v1/admin/nodes/{node}`; what was missing is the single-child view
+        the "Can I connect or remove a downstream?" task needs before it can act:
+        the child's channel scope, when it registered, its last observed pull, and
+        the effect revoking it would have on that child's next pull (which
+        subscriptions it would lose, whether anything it already holds becomes
+        unrevocable). Revoking a child never disturbs an unrelated child, so the
+        preview is scoped to this node alone. No secret or token value is returned.
+      security:
+        - deployToken: []
+          distributionAdmin: []
+      parameters:
+        - { name: node, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Registration detail with revocation preview
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DistributionNodeDetail' }
+        '401':
+          description: Missing or wrong administration credential
+        '404':
+          description: No such registered child (`mirror_downstream_node_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '409':
+          description: This node does not accept registrations (`mirror_registration_unsupported`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeployRefusal'
+        '503':
+          description: Distribution is disabled on this listener
+
 components:
   schemas:
     I18nMessage:
@@ -2946,7 +3502,8 @@ components:
       type: object
       description: >
         Envelope of a deploy-surface refusal added in contract 1.19.0 (snapshot,
-        merge, retention and backend refusals): the unchanged verbatim
+        merge, retention and backend refusals) and reused by the contract 1.20.0
+        mirror surface: the unchanged verbatim
         `success` / `message` pair plus the stable `code` / `params` companion in
         the contract 1.16.0 shape. Legacy clients read `message` and ignore the
         pair; consumers localize by `code` and fall back to `message`.
@@ -2958,7 +3515,8 @@ components:
           type: string
           description: >
             Stable lower_snake_case key (`snapshot_*`, `merge_*`,
-            `retention_*`, `backend_*` or `run_*`).
+            `retention_*`, `backend_*`, `mirror_*`, `sync_run_*`, `catalog_*`
+            or `run_*`).
         params:
           type: object
           additionalProperties: true
@@ -2966,6 +3524,479 @@ components:
         error:
           type: string
           description: Legacy error-detail field (present on some error bodies).
+    SyncRunOutcomeClass:
+      type: string
+      description: >
+        The single outcome axis an operator acts on for a mirror sync run
+        (contract 1.20.0): `ok` (nothing to do, or everything applied), `partial`
+        (some items applied, some failed), `auth` (the parent rejected this
+        node's identity or credential, so nothing new can be pulled until the
+        registration is fixed), `verification` (a signature, digest or sequence
+        check failed, so the candidate was rejected and the last verified state
+        stays live), `connectivity` (the parent could not be reached, or a
+        transfer broke before completion) and `storage` (the run could not stage,
+        retain or publish locally). `pending` is reported for a run that has no
+        outcome yet.
+      enum: [pending, ok, partial, auth, verification, connectivity, storage]
+    SyncRunFailure:
+      type: object
+      description: >
+        One item that did not apply inside a sync run (contract 1.20.0). A run
+        never reports a failure without naming the object it concerns, because
+        "sync failed" is not actionable. The list a run carries is bounded
+        (oldest-equivalent entries are summarized into `counts`), and each entry
+        keeps its verbatim text beside the stable code pair.
+      required: [outcome_class]
+      properties:
+        project: { type: string }
+        channel: { type: string, enum: [release, candidate, ci] }
+        version: { type: string, description: Opaque version identifier, when known }
+        platform: { type: string, description: Platform selector, when the failure is per-file }
+        outcome_class: { $ref: '#/components/schemas/SyncRunOutcomeClass' }
+        detail:
+          type: string
+          description: Verbatim human-readable reason, preserved unchanged.
+        detail_code:
+          type: string
+          description: Stable `sync_run_*` key for `detail`.
+        detail_params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `detail_code`.
+        retryable:
+          type: boolean
+          description: >
+            Whether a plain retry of the same run can make progress (a broken
+            transfer can; a failed origin-signature check cannot, and retrying it
+            is pointless until the upstream or the pinned key changes).
+    SyncRun:
+      type: object
+      description: >
+        One durable mirror synchronization run (contract 1.20.0): what the trigger
+        and retry routes return, and what the history lists. Run records survive
+        a restart; a periodic tick and a manual request produce the same record
+        shape and share one active run per node. Progress and counts describe the
+        run as a whole, `failures` names the individual items that did not apply.
+      required: [run_id, state, started_at, outcome_class]
+      properties:
+        run_id: { type: string, description: Stable run identifier }
+        active:
+          type: boolean
+          description: True while the node's single run slot is occupied by this run.
+        trigger:
+          type: string
+          enum: [scheduled, manual, policy_apply, startup]
+          description: What started the run.
+        state:
+          type: string
+          enum: [running, succeeded, partial, failed]
+        outcome_class: { $ref: '#/components/schemas/SyncRunOutcomeClass' }
+        started_at: { type: string, format: date-time }
+        finished_at:
+          type: string
+          format: date-time
+          description: Absent while the run is still going.
+        upstream_base_url:
+          type: string
+          description: The immediate parent this run pulled from.
+        scope:
+          type: object
+          description: The subscription scope the run reconciled.
+          properties:
+            projects:
+              type: array
+              items: { type: string }
+              description: Empty means every subscribed project.
+            channels:
+              type: array
+              items: { type: string, enum: [release, candidate, ci] }
+        progress:
+          type: object
+          properties:
+            items_total: { type: integer }
+            items_done: { type: integer }
+            bytes_pulled:
+              type: integer
+              description: >
+                Bytes actually transferred (a verified-unchanged blob is not
+                re-downloaded, so this is not a measure of catalogue size).
+        counts:
+          type: object
+          description: Per-outcome totals for the finished run, including items
+            summarized out of the bounded `failures` list.
+          properties:
+            applied: { type: integer }
+            unchanged: { type: integer }
+            failed: { type: integer }
+            auth: { type: integer }
+            verification: { type: integer }
+            connectivity: { type: integer }
+            storage: { type: integer }
+        failures:
+          type: array
+          items: { $ref: '#/components/schemas/SyncRunFailure' }
+        detail:
+          type: string
+          description: >
+            Verbatim human-readable outcome summary of the whole run, preserved
+            unchanged beside the code pair.
+        detail_code:
+          type: string
+          description: Stable `sync_run_*` key for `detail`.
+        detail_params:
+          type: object
+          additionalProperties: true
+        last_success_at:
+          type: string
+          format: date-time
+          description: >
+            Completion time of the last fully successful run, so a failing node
+            still shows how old its usable catalogue is.
+        reclaimable_bytes:
+          type: integer
+          description: Local bytes the run made eligible for retention afterwards.
+    SyncRunsPage:
+      type: object
+      description: One page of the durable sync run history (contract 1.20.0).
+      required: [runs, next_cursor]
+      properties:
+        runs:
+          type: array
+          items: { $ref: '#/components/schemas/SyncRun' }
+        next_cursor: { type: string, description: Empty on the final page }
+        total:
+          type: integer
+          description: History size for the active filter set, when known.
+        active_run_id:
+          type: string
+          description: The in-flight run's identifier, when one is running.
+    MirrorSyncSettings:
+      type: object
+      description: >
+        Effective pull schedule of a mirror node (contract 1.20.0). Values are the
+        resolved ones; where a limit comes from the parent (a minimum polling
+        interval), the enforced floor is reported and the patch cannot go below it.
+      properties:
+        enabled: { type: boolean }
+        interval_seconds: { type: integer }
+        jitter_seconds: { type: integer }
+        check_on_startup: { type: boolean }
+        timeout_seconds: { type: integer }
+        max_bytes_per_second:
+          type: integer
+          description: Transfer cap for this node; zero or absent means unlimited.
+        concurrency: { type: integer }
+        min_interval_floor_seconds:
+          type: integer
+          description: >
+            Lowest interval the parent permits this node to poll at, when the
+            parent publishes one.
+    MirrorSubscription:
+      type: object
+      description: One subscribed project with its per-channel selectors.
+      required: [project]
+      properties:
+        project: { type: string }
+        channels:
+          type: array
+          items:
+            type: object
+            required: [channel]
+            properties:
+              channel: { type: string, enum: [release, candidate, ci] }
+              selector:
+                type: string
+                enum: [latest, pinned]
+                description: >
+                  `latest` follows the newest selectable version; `pinned` keeps
+                  one explicit version regardless of newer publications.
+              pinned_version:
+                type: string
+                description: Present only for a `pinned` selector.
+              available_versions:
+                type: integer
+                description: Locally held versions matching this subscription.
+    MirrorPolicyView:
+      type: object
+      description: >
+        The effective mirror configuration in one view (contract 1.20.0), the
+        read side of the preview/apply pair. `managed_by` says who may write it:
+        `internal` nodes accept the patch routes, `external` nodes treat their
+        configuration file as the only writer and refuse mutations with 409
+        `mirror_managed_externally`. No credential, token or private key value is
+        ever returned — an authentication secret is reported as presence and kind.
+      required: [managed_by, digest]
+      properties:
+        managed_by:
+          type: string
+          enum: [internal, external]
+        config_source:
+          type: string
+          description: >
+            Identifier of the configuration source when the policy is externally
+            managed, so the operator knows where to edit instead.
+        role:
+          type: string
+          enum: [origin, mirror]
+        digest:
+          type: string
+          description: >
+            Digest of the effective policy; a preview binds to it and an apply
+            refuses when it has moved (`mirror_policy_preview_stale`).
+        upstream:
+          type: object
+          description: The immediate parent this node pulls from (mirrors only).
+          properties:
+            base_url: { type: string }
+            node_id: { type: string, description: This node's identity at the parent }
+            root_key_id: { type: string }
+            root_key_fingerprint: { type: string }
+            credential_present:
+              type: boolean
+              description: Whether an upstream credential is configured (value never shown).
+            reachable:
+              type: boolean
+              description: Outcome of the last reachability probe.
+            last_error_code:
+              type: string
+              description: Stable `sync_run_*` key for the last probe failure.
+        sync: { $ref: '#/components/schemas/MirrorSyncSettings' }
+        subscriptions:
+          type: array
+          items: { $ref: '#/components/schemas/MirrorSubscription' }
+        storage:
+          type: object
+          properties:
+            retain_unlisted:
+              type: boolean
+              description: Keep local content the parent no longer lists.
+            allow_missing_declared:
+              type: boolean
+              description: >
+                Tolerate a declared-but-absent upstream version instead of
+                failing the run.
+            disk_budget_bytes: { type: integer }
+            used_bytes: { type: integer }
+        website:
+          type: object
+          description: Public catalogue exposure (independent of anonymous node reads).
+          properties:
+            enabled: { type: boolean }
+            exposure:
+              type: string
+              enum: [full, upstream, limited]
+              description: >
+                `full` publishes the whole catalogue, `upstream` lists only what
+                the parent also exposes, `limited` publishes an explicit project
+                allow-list.
+            projects:
+              type: array
+              items: { type: string }
+              description: The allow-list, for `limited` exposure.
+            base_path: { type: string }
+            cache_bound_seconds:
+              type: integer
+              description: >
+                Documented bound on how long a front cache may keep a withdrawn
+                listing or a disabled page.
+        registration:
+          type: object
+          description: Facts a downstream needs from this node as a parent.
+          properties:
+            accepts_downstreams: { type: boolean }
+            distribution_base_url: { type: string }
+            default_channels:
+              type: array
+              items: { type: string, enum: [release, candidate, ci] }
+            min_poll_interval_seconds: { type: integer }
+            instructions: { $ref: '#/components/schemas/I18nMessage' }
+        next_run_at: { type: string, format: date-time }
+        last_run:
+          description: Summary of the most recent run.
+          allOf:
+            - $ref: '#/components/schemas/SyncRun'
+        notes:
+          type: array
+          description: >
+            Operator-facing remarks about the effective policy (a floor imposed
+            by the parent, an externally managed section, an unknown key).
+          items: { $ref: '#/components/schemas/I18nMessage' }
+    MirrorPolicyPatch:
+      type: object
+      description: >
+        Proposed change to the mirror policy (contract 1.20.0) — the body of both
+        `POST /api/v1/distribution/mirror/policy/preview` and
+        `.../policy/apply`. Omitted fields stay unchanged; an empty patch is
+        valid and previews to "no change". Only fields the node manages
+        internally are writable: the upstream endpoint and the website exposure
+        are the deployer's configuration, and a patch that tries to move them on
+        an externally managed node is refused with 400 `mirror_policy_invalid`
+        naming the offending field in `params.field`.
+      properties:
+        sync: { $ref: '#/components/schemas/MirrorSyncSettings' }
+        subscriptions:
+          type: array
+          description: Full replacement of the subscription list when present.
+          items: { $ref: '#/components/schemas/MirrorSubscription' }
+        storage:
+          type: object
+          properties:
+            retain_unlisted: { type: boolean }
+            allow_missing_declared: { type: boolean }
+            disk_budget_bytes: { type: integer }
+        website:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            exposure: { type: string, enum: [full, upstream, limited] }
+            projects:
+              type: array
+              items: { type: string }
+    MirrorPolicyImpact:
+      type: object
+      description: >
+        What one proposed field changes (contract 1.20.0), so a preview can be
+        shown as a diff instead of a blob.
+      required: [field]
+      properties:
+        field:
+          type: string
+          description: Dotted path of the changed field within the policy.
+        before:
+          description: Effective value now (verbatim, never a secret).
+        after:
+          description: Value the patch would install.
+        source:
+          type: string
+          enum: [user, project, parent, default]
+          description: Which layer the current value comes from.
+    MirrorPolicyPreview:
+      type: object
+      description: >
+        Side-effect-free evaluation of a proposed mirror policy change
+        (contract 1.20.0). `digest` binds the preview to the effective policy it
+        was computed against; `apply` requires it. A change that would drop local
+        content or needs a resync says so before anything is written, because the
+        operator's next action depends on it.
+      required: [digest, changed_fields, can_apply]
+      properties:
+        digest:
+          type: string
+          description: Digest to hand back to `.../policy/apply` for this change.
+        changed_fields:
+          type: array
+          items: { $ref: '#/components/schemas/MirrorPolicyImpact' }
+        storage_impact:
+          type: object
+          properties:
+            extra_bytes: { type: integer }
+            reclaimable_bytes: { type: integer }
+            projected_used_bytes: { type: integer }
+            within_budget: { type: boolean }
+        publication_impact:
+          type: object
+          properties:
+            stops_serving:
+              type: array
+              description: Versions that would no longer be served by this node.
+              items: { $ref: '#/components/schemas/SyncRunFailure' }
+            starts_serving:
+              type: array
+              items: { $ref: '#/components/schemas/SyncRunFailure' }
+            newly_public:
+              type: array
+              description: Projects or versions the exposure change would publish.
+              items: { type: string }
+            newly_private:
+              type: array
+              items: { type: string }
+        removes_local_content:
+          type: boolean
+          description: >
+            Whether applying the change can delete bytes this node already holds.
+        requires:
+          type: object
+          properties:
+            resync:
+              type: boolean
+              description: >
+                A subscription change that needs the existing store re-fetched
+                (reported before apply; the fresh-store workflow is the operator's
+                decision, never an implicit side effect).
+            full_reconcile: { type: boolean }
+            restart: { type: boolean }
+        reason:
+          type: string
+          description: Verbatim explanation of the `requires` outcome.
+        reason_code:
+          type: string
+          description: Stable `mirror_*` key for `reason`.
+        reason_params:
+          type: object
+          additionalProperties: true
+        can_apply:
+          type: boolean
+        blockers:
+          type: array
+          description: Why the change cannot be applied as proposed, when it cannot.
+          items: { $ref: '#/components/schemas/I18nMessage' }
+    DistributionNodeDetail:
+      type: object
+      description: >
+        One direct downstream registration of this node, with the effect revoking
+        it would have (contract 1.20.0). The identity fields follow `NodeInfo` in
+        `grail.yaml`; the addition is the pre-action view an operator needs,
+        scoped to this one child — a revocation never disturbs an unrelated node.
+        No private key or token value is returned.
+      required: [node_id, channels, revocation_preview]
+      properties:
+        node_id: { type: string }
+        public_key:
+          type: string
+          description: base64 raw Ed25519 public key (public half only).
+        channels:
+          type: array
+          description: The channel scope granted to this child.
+          items: { type: string, enum: [release, candidate, ci] }
+        created: { type: string, format: date-time }
+        revoked: { type: boolean }
+        last_pull_at:
+          type: string
+          format: date-time
+          description: Last observed pull by this child; absent when it never pulled.
+        last_pull_outcome:
+          $ref: '#/components/schemas/SyncRunOutcomeClass'
+        address_hint:
+          type: string
+          description: Coarse source address of the child's last pull, when logged.
+        revocation_preview:
+          type: object
+          description: What this child loses if it is revoked.
+          required: [affects_other_nodes]
+          properties:
+            loses_channels:
+              type: array
+              items: { type: string, enum: [release, candidate, ci] }
+            held_content_action:
+              type: string
+              enum: [unaffected, becomes_unverifiable, orphaned]
+              description: >
+                What happens to bytes the child already holds: `unaffected` (it
+                keeps serving them), `becomes_unverifiable` (it can no longer
+                refresh the keyring, so verification degrades on the next
+                rotation), `orphaned` (it can no longer pull at all).
+            next_pull_effect:
+              type: string
+              description: Verbatim description of what the child's next pull returns.
+            next_pull_effect_code:
+              type: string
+              description: Stable `mirror_*` key for `next_pull_effect`.
+            next_pull_effect_params:
+              type: object
+              additionalProperties: true
+            affects_other_nodes:
+              type: boolean
+              description: Always false — revocation is targeted by design.
     DiscoveryLiveSettings:
       type: object
       description: Read-only non-secret settings preview (shape unchanged by the i18n extension).
