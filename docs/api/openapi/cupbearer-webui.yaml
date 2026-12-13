@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cupbearer-WebUI Armorial first-run API
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Contract for the Cupbearer-WebUI ops panel surface added for the Armorial
     first-run flow (spec: `knowledge/0009-armorial-first-run.md` in
@@ -21,7 +21,42 @@ info:
     field values are masked (`••••`) in previews, operation drafts are redacted
     before they are persisted, and orchestration/bootstrap passthrough
     responses replace secret-bearing values with an opaque reference
-    (`opaque:<sha256前8位>`).
+    (`opaque:<sha256前8位>`). The single exception is the one-time downstream
+    node handoff (`POST /api/mirror/nodes`), which returns the generated node
+    private key exactly once because the operator must carry it to the child
+    node; the panel neither stores nor logs it, and every later read of that
+    registration exposes the public half only.
+
+    Since contract 1.2.0 the panel gains the two administration areas of
+    `docs/api/cupbearer-mirror-and-orchestration.md` under one administrator
+    login and permission: the mirror area (`/api/mirror/*`) and the orchestration
+    delivery and snapshot views (`/api/orchestration/*`). Every one of them is a
+    panel-session read or mutation that the panel forwards to the connected
+    HA-Cupbearer backend, whose own routes are registered in
+    `openapi/ha-cupbearer.yaml` (mirror administration and catalogue surface at
+    1.20.0, bare-metal snapshot and runtime surface at 1.19.0). The panel runs no
+    parallel poller and derives no authoritative run result of its own: it reads
+    live capability and state from the connected service, so a capability the
+    backend does not offer is reported as unavailable rather than approximated.
+    A refused or failed forward carries the backend's own stable code verbatim
+    (`mirror_*`, `sync_run_*`, `catalog_*`, `snapshot_*`, `merge_*`, `retention_*`,
+    `backend_*`, `run_*`) in the panel envelope's `code`; a panel-side proxy failure
+    uses the panel codes already registered for the proxy surfaces
+    (`cupbearer_unreachable` HTTP 502 when the connected backend cannot be reached,
+    `deploy_token_missing` 503, `unsupported_deploy_target` 409). The per-route
+    response lists describe the refusal a route expects, not every transport
+    outcome, so 502 applies to any forwarding endpoint. Mutations record the
+    authenticated operator, scope, target, requested action and resulting run or
+    outcome in the panel's operation ledger.
+
+    Origin-site maintenance no longer needs a browser-supplied credential: the
+    origin distribution admin credential is held by the panel backend and attached
+    server-side, so `distributionAdmin` is deprecated (kept documented for the
+    historic shape, used by no route) and the origin action endpoint answers 503
+    with `distribution_credential_missing` when no credential is configured instead
+    of demanding an Authorization header from the page. Provisioning the
+    credential goes through the existing shared settings form (preview / apply),
+    which is why this file registers only its custody state.
 servers:
   - url: /
     description: Cupbearer-WebUI panel (same origin as the panel UI)
@@ -52,11 +87,19 @@ paths:
         '503': { description: Distribution is unavailable }
   /api/distribution/artifacts/{project}/{channel}/{version}/{action}:
     post:
+      x-planned: true
       summary: Update a published version on the connected origin
-      description: Requires the panel session and the origin's distribution admin credential.
+      description: >
+        Requires the panel session only. As of contract 1.2.0 the origin's
+        distribution admin credential is held by the panel backend and attached to
+        the upstream call server-side; the browser never carries it and this
+        endpoint no longer accepts a caller-supplied `Authorization` for it (the
+        deprecated `distributionAdmin` scheme documents the historic shape). The
+        action applies the equivalent Grail maintenance operation with the
+        node's default grace period, and the operation ledger records the
+        authenticated operator, the target reference and the resulting state.
       security:
         - panelSession: []
-          distributionAdmin: []
       parameters:
         - { name: project, in: path, required: true, schema: { type: string } }
         - { name: channel, in: path, required: true, schema: { type: string, enum: [release, candidate, ci] } }
@@ -65,11 +108,41 @@ paths:
       responses:
         '200': { description: State updated with the Grail maintenance result in data }
         '400': { description: Invalid artifact reference or action }
-        '401': { description: Invalid session or distribution admin credential }
+        '401': { description: Invalid session }
         '403': { description: Version maintenance requires the origin }
         '404': { description: Version or requested state was not found }
         '409': { description: Version is referenced by another release }
-        '503': { description: Distribution is unavailable }
+        '503':
+          description: >
+            Distribution is unavailable, or no origin admin credential is held by
+            the panel (`distribution_credential_missing` — the area shows where to
+            configure it instead of failing like a wrong password)
+  /api/distribution/credential:
+    get:
+      x-planned: true
+      summary: Read the custody state of the origin admin credential
+      description: >
+        Lets the mirror area explain a disabled origin action: whether the panel
+        holds an origin distribution admin credential at all, where it came from
+        (panel configuration, the credentials file, or none), a masked
+        fingerprint for confirmation, and when it last worked. The value is never
+        returned, in any field, in any error, and never written to the ledger.
+      security:
+        - panelSession: []
+      responses:
+        '200':
+          description: Credential custody state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DistributionCredentialEnvelope'
+        '401': { description: Invalid session }
+        '500':
+          description: Custody state unreadable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/operations:
     post:
       summary: Create or resume a first-run operation
@@ -798,12 +871,626 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 
+  /api/mirror/overview:
+    get:
+      x-planned: true
+      summary: Read the mirror area landing state
+      description: >
+        One read that answers "what am I managing, and what is wrong with it?":
+        the node role and its immediate parent, the effective public exposure,
+        storage availability, sync freshness (never synchronized / current /
+        stale / partially available, with the age of the last complete success),
+        the actionable failures, and which capabilities this backend actually
+        offers. State is read live from the connected HA-Cupbearer service
+        (`GET /api/v1/distribution/mirror/policy` plus the run history); the panel
+        runs no parallel poller and derives no authoritative result of its own, so
+        an area whose capability is missing states the reason instead of showing an
+        empty table.
+      responses:
+        '200':
+          description: Mirror overview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorOverviewEnvelope' }
+        '401': { description: Invalid session }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable (`cupbearer_unreachable`, 502)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/sync/runs:
+    post:
+      x-planned: true
+      summary: Trigger or retry a synchronization
+      description: >
+        Forwards `POST /api/v1/distribution/sync/runs`. An authorized operator
+        requests a sync and gets the run record whose detail page they can open;
+        manual and periodic requests share one execution path, so repeated clicks
+        return the active run (`already_active`) rather than starting another one.
+        A retry resumes from durable verified state, and a failed sync leaves the
+        last usable catalogue accessible. The action is recorded in the operation
+        ledger with the operator, scope and resulting run.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncRunTriggerRequest' }
+      responses:
+        '200':
+          description: Run in flight, or the run this request attached to
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncRunTriggerEnvelope' }
+        '400':
+          description: Invalid scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '403': { description: The operator may not trigger syncs }
+        '409':
+          description: Refused by the node (`mirror_not_configured`, `mirror_managed_externally`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+    get:
+      x-planned: true
+      summary: List the durable sync run history
+      description: >
+        Forwards `GET /api/v1/distribution/sync/runs`: the persisted history,
+        newest first, that survives a service restart. Each run classifies its
+        outcome on the axis an operator acts on (`auth`, `verification`,
+        `connectivity`, `storage`, plus `ok` / `partial`) and carries the verbatim
+        detail beside it, so a failed transfer is identifiable without guessing
+        from a log line.
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [running, succeeded, partial, failed] } }
+        - { name: outcome_class, in: query, schema: { $ref: './ha-cupbearer.yaml#/components/schemas/SyncRunOutcomeClass' } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Run history page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncRunsPageEnvelope' }
+        '400':
+          description: Invalid filter or cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/policy:
+    get:
+      x-planned: true
+      summary: Read the effective mirror policy
+      description: >
+        Forwards `GET /api/v1/distribution/mirror/policy`: the effective parent,
+        schedule, channel subscriptions and public exposure, together with
+        `managed_by` — `external` marks settings the panel may read but not write,
+        with the configuration owner named, so the operator edits the right place.
+        No secret value appears; an upstream credential is reported as presence
+        only.
+      responses:
+        '200':
+          description: Effective mirror policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorPolicyEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Mirroring is not configured on this node (`mirror_not_configured`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/policy/preview:
+    post:
+      x-planned: true
+      summary: Preview a mirror policy change
+      description: >
+        Forwards `POST /api/v1/distribution/mirror/policy/preview`. Side-effect
+        free: it shows the per-field diff with the layer each value comes from, the
+        storage consequence, the publication consequence, whether local content
+        would be removed, and whether a resync or a full reconcile is required
+        afterwards. The returned `digest` is what `.../policy/apply` requires, so a
+        change is applied exactly as shown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './ha-cupbearer.yaml#/components/schemas/MirrorPolicyPatch' }
+      responses:
+        '200':
+          description: Impact preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorPolicyPreviewEnvelope' }
+        '400':
+          description: Invalid proposed policy (`mirror_policy_invalid`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: Settings are managed externally (`mirror_managed_externally`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/policy/apply:
+    post:
+      x-planned: true
+      summary: Apply a previewed mirror policy change
+      description: >
+        Forwards `POST /api/v1/distribution/mirror/policy/apply`. Requires the
+        `preview_digest` of the change that was shown; a policy that moved since
+        then is refused with 409 `mirror_policy_preview_stale` rather than applied
+        on stale information, and a failure leaves the previous policy in force.
+        Recorded in the operation ledger with operator, scope and outcome.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MirrorPolicyApplyRequest' }
+      responses:
+        '200':
+          description: Change applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorPolicyApplyEnvelope' }
+        '400':
+          description: Invalid proposed policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '403': { description: The operator may not change configuration }
+        '409':
+          description: >
+            Not applied (`mirror_managed_externally`, `mirror_policy_preview_stale`,
+            `mirror_policy_digest_mismatch`, `mirror_resync_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/nodes:
+    get:
+      x-planned: true
+      summary: List direct downstream registrations
+      description: >
+        Forwards the node registry read (`GET /v1/admin/nodes` in
+        `openapi/grail.yaml`): this node's direct children with their channel
+        scopes. Public keys and scopes only — a private key is never listed, and
+        the one-time handoff at registration is the only place it appears.
+      responses:
+        '200':
+          description: Registered children
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorNodeListEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: This node does not accept registrations (`mirror_registration_unsupported`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+    post:
+      x-planned: true
+      summary: Register a direct downstream node
+      description: >
+        Forwards `POST /v1/admin/nodes`. Reuses the existing node identity and
+        channel restriction model; a new public downstream defaults to the
+        `release` channel. The generated private key is returned exactly once in
+        this response for the operator handoff — the panel does not store it, does
+        not log it and cannot show it again, which is why this response is
+        explicitly non-cacheable.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MirrorNodeRegisterRequest' }
+      responses:
+        '200':
+          description: Node registered, credential shown once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorNodeRegisterEnvelope' }
+        '400':
+          description: Invalid channel scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: This node does not accept registrations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/mirror/nodes/{node}:
+    get:
+      x-planned: true
+      summary: Inspect one downstream registration
+      description: >
+        Forwards `GET /api/v1/distribution/nodes/{node}`: the child's channel
+        scope, when it registered and last pulled, and what revoking it would do
+        to that child's next pull. The effect is scoped to this node alone, because
+        revocation is targeted by design.
+      parameters:
+        - { name: node, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Registration detail with revocation preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorNodeDetailEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: No such registered child (`mirror_downstream_node_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+    delete:
+      x-planned: true
+      summary: Revoke one direct downstream node
+      description: >
+        Forwards `DELETE /v1/admin/nodes/{node}`. Removes exactly that child's sync
+        credentials; other registrations are untouched, and content the child
+        already holds is not recalled. The operator, the target and the effect
+        reported beforehand are recorded in the operation ledger.
+      parameters:
+        - { name: node, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Node revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MirrorNodeRevokeEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: No such registered child
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Distribution is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/deliveries:
+    get:
+      x-planned: true
+      summary: List the delivery records this instance discovered
+      description: >
+        Forwards `GET /api/v1/deploy/deliveries`: each delivery with its local
+        disposition (`state`, `policy_decision`, `matched_rule`, `pending_reason`),
+        the entry point of the orchestration flow that runs from service state
+        through a proposed change to its verified outcome.
+      parameters:
+        - { name: project, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { $ref: './ha-cupbearer.yaml#/components/schemas/DeployDeliveryState' } }
+      responses:
+        '200':
+          description: Delivery list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryListEnvelope' }
+        '401': { description: Invalid session }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/deliveries/{delivery}:
+    get:
+      x-planned: true
+      summary: Read one delivery's plan, diff and approval state
+      description: >
+        Forwards `GET /api/v1/deploy/deliveries/{delivery}`: the derived plan
+        (baseline, policy version, ordered steps flagged `rollbackable` /
+        `downtime` / `data` / `manual_recovery`), the plan digest the operator
+        approves against, the approval state, and every execution record — so the
+        panel can show state -> proposal -> outcome without a second source of
+        truth.
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Delivery detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryDetailEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown delivery
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/deliveries/{delivery}/approve:
+    post:
+      x-planned: true
+      summary: Approve the plan that was shown
+      description: >
+        Forwards `POST /api/v1/deploy/deliveries/{delivery}/approve`. The body
+        carries the `plan_digest` being approved; a plan that changed since it was
+        rendered answers 409 with the current digest, so approval can never attach
+        to a different plan than the one the operator read.
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './ha-cupbearer.yaml#/components/schemas/DeployDeliveryApproveRequest' }
+      responses:
+        '200':
+          description: Plan approved (detail returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryDetailEnvelope' }
+        '400':
+          description: Malformed body or missing plan_digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: Plan changed since it was shown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/deliveries/{delivery}/apply:
+    post:
+      x-planned: true
+      summary: Apply an approved delivery plan
+      description: >
+        Forwards `POST /api/v1/deploy/deliveries/{delivery}/apply`. Steps run in
+        plan order and each is recorded, so an interrupted apply resumes; a plan
+        that is not approved, or one the policy refuses, is refused and never
+        half-applied, and a concurrent apply or orchestration run conflicts with
+        409.
+      parameters:
+        - { name: delivery, in: path, required: true, schema: { type: string } }
+      responses:
+        '202':
+          description: Apply started, execution record returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryApplyEnvelope' }
+        '400':
+          description: Plan not approved, refused by policy, or blocked by preflight
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: An apply or orchestration run is already in progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/snapshots:
+    get:
+      x-planned: true
+      summary: List deployment snapshots
+      description: >
+        Forwards `GET /api/v1/deploy/snapshots`: the snapshot catalogue behind a
+        unit's rollback history, filtered by deployment unit, target, source run and
+        availability. Records are catalogued even after their payload is gone, so
+        the panel shows what was lost and why rather than a shorter list; no host
+        storage path is ever exposed.
+      parameters:
+        - { name: project, in: query, schema: { type: string } }
+        - { name: target, in: query, schema: { type: string } }
+        - { name: source_run, in: query, schema: { type: string } }
+        - { name: availability, in: query, schema: { $ref: './ha-cupbearer.yaml#/components/schemas/SnapshotAvailability' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Snapshot page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SnapshotPageEnvelope' }
+        '400':
+          description: Invalid filter or cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/snapshots/{snapshot}:
+    get:
+      x-planned: true
+      summary: Read one snapshot record
+      description: >
+        Forwards `GET /api/v1/deploy/snapshots/{snapshot}`: stable snapshot ID,
+        deployment unit and target, source run, creation time, baseline version and
+        digest, protected paths, logical size, attributed physical usage when the
+        backend can attribute it, availability with its reason, and what pins the
+        payload (a recovery requirement or an operation in flight).
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Snapshot detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SnapshotDetailEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: No such snapshot (`snapshot_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+    delete:
+      x-planned: true
+      summary: Delete a snapshot payload
+      description: >
+        Forwards `DELETE /api/v1/deploy/snapshots/{snapshot}`: an idempotent
+        payload deletion that keeps the record and says the payload was deleted by
+        an operator. It refuses with 409 while an operation needs the payload (a
+        failed run that still needs recovery, or a pending merge job), so releasing
+        storage can never break the state model.
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Payload deleted (record retained)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SnapshotDeleteEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: Payload is in use (`snapshot_in_use`, `retention_pinned_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/snapshots/{snapshot}/download:
+    get:
+      x-planned: true
+      summary: Download a snapshot archive
+      description: >
+        Forwards `GET /api/v1/deploy/snapshots/{snapshot}/download` as a streamed,
+        self-contained, non-cacheable archive under the panel session. The panel
+        does not buffer the payload and does not hand the browser a backend URL:
+        the session check happens here, and a snapshot whose payload is not
+        available answers with the refusal envelope instead of a truncated body.
+      parameters:
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Snapshot archive
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: Attachment filename derived from the snapshot record
+            Cache-Control:
+              schema: { type: string }
+              description: '`no-store` — a snapshot payload is operator recovery data'
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        '401': { description: Invalid session }
+        '404':
+          description: No such snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: >
+            Payload not streamable (`snapshot_payload_unavailable`,
+            `snapshot_download_unsupported`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
 components:
   securitySchemes:
     distributionAdmin:
       type: http
       scheme: bearer
-      description: Origin distribution admin credential provided for the current action.
+      description: >
+        Deprecated as of contract 1.2.0 and used by no route: the origin
+        distribution admin credential used to be supplied by the browser for the
+        origin-site maintenance action. It is now held by the panel backend and
+        attached to the upstream request server-side (see
+        `GET /api/distribution/credential` for its custody state), so a page, a
+        proxy log or a browser extension never sees it. Retained here only to
+        describe the historic shape for existing clients.
     panelSession:
       type: apiKey
       in: cookie
@@ -2246,3 +2933,672 @@ components:
             size:
               type: integer
               format: int64
+
+    ProxyErrorEnvelope:
+      type: object
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          const: false
+        message:
+          type: string
+          description: Unchanged verbatim message from the connected backend, or the panel's own transport error text.
+        error:
+          type: string
+          description: Legacy error-detail field (present on some error bodies).
+        code:
+          type: string
+          description: >
+            Stable lower_snake_case error code, unchanged from the backend refusal
+            when the backend answered (`mirror_*`, `sync_run_*`, `catalog_*`,
+            `snapshot_*`, `merge_*`, `retention_*`, `backend_*`, `run_*`); panel-side
+            proxy failures use the registered panel codes `cupbearer_unreachable`
+            (HTTP 502, the connected backend could not be reached),
+            `deploy_token_missing` (503, no deploy token configured),
+            `unsupported_deploy_target` (409, the capability gate refused the action)
+            and `distribution_credential_missing` (503, no origin admin credential
+            held). The panel never invents a substitute code for a refusal it merely
+            forwarded, so a client that reads the backend contract reads the same
+            value here.
+        params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `code`, passed through unchanged.
+        data:
+          type: object
+          additionalProperties: true
+          description: >
+            Structured context when the refusal carries it (for example the current
+            `plan_digest` on a conflict, or the snapshot record on an in-use refusal).
+
+    DistributionCredentialState:
+      type: object
+      description: >
+        Custody state of the origin distribution admin credential held by the panel
+        backend (contract 1.2.0). The credential value is never part of this shape:
+        a caller learns that a credential exists, where it came from and whether it
+        worked, which is all an operator needs to fix a disabled action.
+      required:
+        - configured
+      properties:
+        configured:
+          type: boolean
+        source:
+          type: string
+          enum:
+            - panel_config
+            - credentials_file
+            - none
+          description: Which store the panel reads the credential from.
+        fingerprint:
+          type: string
+          description: Short masked fingerprint of the credential for confirmation; never the value.
+        scope:
+          type: string
+          description: Origin base URL the credential is used against.
+        last_used_at:
+          type: string
+          format: date-time
+          description: Last time the panel attached it to an upstream call.
+        last_outcome:
+          type: string
+          enum:
+            - ok
+            - rejected
+            - unreachable
+        guidance:
+          type: string
+          description: Verbatim hint shown when no credential is configured, naming the settings field to fill.
+
+    DistributionCredentialEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/DistributionCredentialState'
+
+    MirrorFreshness:
+      type: object
+      description: How usable this node's catalogue currently is (contract 1.2.0).
+      required:
+        - state
+      properties:
+        state:
+          type: string
+          enum:
+            - never_synced
+            - current
+            - stale
+            - partially_available
+        age_seconds:
+          type: integer
+          description: Age of the last complete successful sync.
+        last_success_at:
+          type: string
+          format: date-time
+        detail:
+          type: string
+          description: Verbatim human-readable freshness statement (legacy).
+        detail_code:
+          type: string
+          description: Stable `sync_run_*` / `mirror_*` key for `detail`.
+        detail_params:
+          type: object
+          additionalProperties: true
+
+    MirrorOverview:
+      type: object
+      description: >
+        The mirror administration area's landing state, read live from the connected
+        backend (contract 1.2.0). Every field the panel needs to decide which
+        controls are enabled is here, because a panel action must be available only
+        when the connected backend supports it.
+      required:
+        - capabilities
+        - freshness
+      properties:
+        node_role:
+          type: string
+          enum:
+            - origin
+            - mirror
+            - unknown
+        managed_by:
+          type: string
+          enum:
+            - internal
+            - external
+        config_source:
+          type: string
+          description: Effective configuration owner; no host path is exposed.
+        upstream_base_url:
+          type: string
+          description: The immediate parent this node pulls from.
+        exposure:
+          type: object
+          description: Public catalogue exposure as configured, not inferred.
+          properties:
+            website_enabled:
+              type: boolean
+            mode:
+              type: string
+              enum:
+                - full
+                - upstream
+                - limited
+                - none
+            anonymous_reads_enabled:
+              type: boolean
+              description: >
+                Whether the serving node allows anonymous release reads — a site can
+                be enabled while downloads are not, and the page must say so.
+        storage:
+          type: object
+          properties:
+            used_bytes:
+              type: integer
+            budget_bytes:
+              type: integer
+            low_space:
+              type: boolean
+        freshness:
+          $ref: '#/components/schemas/MirrorFreshness'
+        last_run:
+          allOf:
+            - $ref: './ha-cupbearer.yaml#/components/schemas/SyncRun'
+        capabilities:
+          type: object
+          description: What this backend actually offers the area.
+          required:
+            - sync_trigger
+          properties:
+            sync_trigger:
+              type: boolean
+            policy_edit:
+              type: boolean
+            node_registry:
+              type: boolean
+            origin_release_maintenance:
+              type: boolean
+            origin_credential_held:
+              type: boolean
+        issues:
+          type: array
+          description: Actionable failures, each with a stable code and a remedy pointer.
+          items:
+            $ref: './ha-cupbearer.yaml#/components/schemas/I18nMessage'
+
+    MirrorOverviewEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/MirrorOverview'
+
+    SyncRunTriggerRequest:
+      type: object
+      description: >
+        Optional scope for a manual sync. Omitting it synchronizes the node's whole
+        effective subscription set.
+      properties:
+        projects:
+          type: array
+          items:
+            type: string
+        channels:
+          type: array
+          items:
+            type: string
+            enum:
+              - release
+              - candidate
+              - ci
+        reason:
+          type: string
+          description: >
+            Free-text operator note recorded in the operation ledger; it explains a
+            manual trigger to whoever reads the history later.
+
+    SyncRunTriggerEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - run
+            - already_active
+          properties:
+            run:
+              $ref: './ha-cupbearer.yaml#/components/schemas/SyncRun'
+            already_active:
+              type: boolean
+              description: >
+                True when this request attached to the run already in flight instead
+                of starting a new one — the panel shows "already running" from the
+                same record, never from a guess.
+
+    SyncRunsPageEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/SyncRunsPage'
+
+    MirrorPolicyEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/MirrorPolicyView'
+
+    MirrorPolicyPreviewEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/MirrorPolicyPreview'
+
+    MirrorPolicyApplyRequest:
+      type: object
+      description: >
+        The change plus the preview it was shown in. Apply requires both, so a policy
+        can never be written on information nobody saw.
+      required:
+        - patch
+        - preview_digest
+      properties:
+        patch:
+          $ref: './ha-cupbearer.yaml#/components/schemas/MirrorPolicyPatch'
+        preview_digest:
+          type: string
+        reason:
+          type: string
+          description: Operator note recorded in the operation ledger.
+
+    MirrorPolicyApplyResult:
+      type: object
+      required:
+        - policy
+        - applied_at
+      properties:
+        policy:
+          $ref: './ha-cupbearer.yaml#/components/schemas/MirrorPolicyView'
+        applied_at:
+          type: string
+          format: date-time
+        sync_run:
+          allOf:
+            - $ref: './ha-cupbearer.yaml#/components/schemas/SyncRun'
+          description: Run started to converge the applied change, when one was needed.
+        resync_required:
+          type: boolean
+        detail:
+          type: string
+          description: Verbatim outcome text (legacy).
+        detail_code:
+          type: string
+        detail_params:
+          type: object
+          additionalProperties: true
+
+    MirrorPolicyApplyEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/MirrorPolicyApplyResult'
+
+    MirrorNodeSummary:
+      type: object
+      description: One direct downstream registration in the list view (contract 1.2.0).
+      required:
+        - node_id
+      properties:
+        node_id:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+            enum:
+              - release
+              - candidate
+              - ci
+        created:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        last_pull_at:
+          type: string
+          format: date-time
+        last_pull_outcome:
+          $ref: './ha-cupbearer.yaml#/components/schemas/SyncRunOutcomeClass'
+        public_key_fingerprint:
+          type: string
+          description: Fingerprint of the child's public key, for confirmation out of band.
+
+    MirrorNodeListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - nodes
+          properties:
+            nodes:
+              type: array
+              items:
+                $ref: '#/components/schemas/MirrorNodeSummary'
+            accepts_downstreams:
+              type: boolean
+
+    MirrorNodeRegisterRequest:
+      type: object
+      description: >
+        Identity for a new direct downstream. Only the channel scope is chosen here;
+        the keypair is generated by the node, because a private key that passes
+        through a browser is not a private key.
+      properties:
+        node_id:
+          type: string
+          description: Requested identifier; a node generates one when omitted.
+        channels:
+          type: array
+          description: >
+            Granted channel scope. A public downstream defaults to `release` only.
+          items:
+            type: string
+            enum:
+              - release
+              - candidate
+              - ci
+
+    MirrorNodeHandoff:
+      type: object
+      description: >
+        The one-time registration handoff (contract 1.2.0). `node_private_key` is
+        returned exactly once, in this response, and is the only plaintext secret
+        this contract ever emits: the operator places it in the child's local
+        credentials file. The panel stores and logs neither the value nor a copy of
+        it, and the response is non-cacheable for that reason.
+      required:
+        - node_id
+        - node_public_key
+        - node_private_key
+        - shown_once
+      properties:
+        node_id:
+          type: string
+        node_public_key:
+          type: string
+          description: base64 raw Ed25519 public key.
+        node_private_key:
+          type: string
+          description: base64 raw Ed25519 private key, shown once.
+        channels:
+          type: array
+          items:
+            type: string
+            enum:
+              - release
+              - candidate
+              - ci
+        shown_once:
+          type: boolean
+          const: true
+        origin_root_public_key:
+          type: string
+          description: >
+            The origin root public key the child must pin, when this node can hand it
+            over; a child verifies the signature chain against this, never against a
+            key fetched opportunistically.
+        setup_guide_url:
+          type: string
+          description: >
+            Catalogue site path of the downstream setup page (`/setup/downstream` on
+            the public site), so the operator can send the child's deployer to the
+            instructions instead of retyping them.
+
+    MirrorNodeRegisterEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/MirrorNodeHandoff'
+
+    MirrorNodeDetailEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DistributionNodeDetail'
+
+    MirrorNodeRevokeEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - node_id
+            - revoked
+          properties:
+            node_id:
+              type: string
+            revoked:
+              type: boolean
+              const: true
+            affected_nodes:
+              type: integer
+              description: Always 1 — revocation is targeted, never fleet-wide.
+            effect:
+              type: string
+              description: Verbatim statement of what the child loses (legacy).
+            effect_code:
+              type: string
+              description: Stable `mirror_*` key for `effect`.
+            effect_params:
+              type: object
+              additionalProperties: true
+
+    DeliveryListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - count
+            - deliveries
+          properties:
+            count:
+              type: integer
+            deliveries:
+              type: array
+              items:
+                $ref: './ha-cupbearer.yaml#/components/schemas/DeployDeliverySummary'
+
+    DeliveryDetailEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DeployDeliveryDetail'
+
+    DeliveryApplyEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - execution
+          properties:
+            execution:
+              $ref: './ha-cupbearer.yaml#/components/schemas/DeployExecutionRecord'
+
+    SnapshotPageEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DeploymentSnapshotsPage'
+
+    SnapshotDetailEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DeploymentSnapshotDetail'
+
+    SnapshotDeleteEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - snapshot_id
+            - availability
+          properties:
+            snapshot_id:
+              type: string
+            availability:
+              $ref: './ha-cupbearer.yaml#/components/schemas/SnapshotAvailability'
+            deleted_at:
+              type: string
+              format: date-time
+            detail:
+              type: string
+              description: Verbatim outcome text (legacy).
+            detail_code:
+              type: string
+              description: Stable `snapshot_*` key for `detail`.
+            detail_params:
+              type: object
+              additionalProperties: true

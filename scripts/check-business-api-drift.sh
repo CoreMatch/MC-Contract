@@ -162,14 +162,14 @@ if [[ "${1:-}" == "--self-test" ]]; then
     AVALON_REPO_DIR="$AVALON_DIR"
   )
 
-  echo "self-test[1/3]: clean fixture must pass"
+  echo "self-test[1/4]: clean fixture must pass"
   if ! env "${REPO_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/clean.log" 2>&1; then
     cat "$FIX/clean.log" >&2
     echo "SELF-TEST FAILED: clean fixture reported drift" >&2
     exit 1
   fi
 
-  echo "self-test[2/3]: contract-only ghost route must fail"
+  echo "self-test[2/4]: contract-only ghost route must fail"
   sed -i $'s#^components:#  /selftest-ghost:\\n    get:\\n      summary: self-test ghost route (never implemented)\\ncomponents:#' \
     "$FIX/docs/api/openapi/haskinproxy-business.yaml"
   grep -q "selftest-ghost" "$FIX/docs/api/openapi/haskinproxy-business.yaml" || {
@@ -187,7 +187,24 @@ if [[ "${1:-}" == "--self-test" ]]; then
     exit 1
   }
 
-  echo "self-test[3/3]: dropping the implemented /api/plugins from the contract must fail"
+  echo "self-test[3/4]: an x-planned route must not count as drift"
+  # Restore clean contracts, then add the same ghost route marked
+  # `x-planned: true`. A contract may register a route before its backend
+  # ships; the exemption must silence exactly that route and nothing else.
+  cp "$ROOT/docs/api/openapi/"*.yaml "$FIX/docs/api/openapi/"
+  sed -i $'s#^components:#  /selftest-planned:\\n    get:\\n      x-planned: true\\n      summary: self-test planned route (implementation pending)\\ncomponents:#' \
+    "$FIX/docs/api/openapi/haskinproxy-business.yaml"
+  grep -q "selftest-planned" "$FIX/docs/api/openapi/haskinproxy-business.yaml" || {
+    echo "SELF-TEST FAILED: could not inject the planned route" >&2
+    exit 1
+  }
+  if ! env "${REPO_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/planned.log" 2>&1; then
+    cat "$FIX/planned.log" >&2
+    echo "SELF-TEST FAILED: the x-planned marker did not exempt the route" >&2
+    exit 1
+  fi
+
+  echo "self-test[4/4]: dropping the implemented /api/plugins from the contract must fail"
   # Restore clean contracts, then rename the /api/plugins path so the
   # contract no longer declares it. The route is implemented (Cascade
   # 4943d6f), so the impl-vs-contract direction must turn red — a served
@@ -209,7 +226,7 @@ if [[ "${1:-}" == "--self-test" ]]; then
     exit 1
   }
 
-  echo "self-test passed: clean green; ghost route and dropped /api/plugins both red."
+  echo "self-test passed: clean green; ghost route and dropped /api/plugins both red; x-planned exempted."
   exit 0
 fi
 
@@ -255,19 +272,38 @@ extract_openapi_routes() {
   # Emits "METHOD /path" lines from an OpenAPI file: top-level path keys under
   # `paths:` (two-space indent) and operation keys (four-space indent) up to
   # the `components:` section.
+  #
+  # A route that the contract registers ahead of its implementation carries an
+  # `x-planned: true` marker — on the operation itself, or on its path item to
+  # cover every operation under that path. Planned routes stay out of the
+  # implementation comparison until a matching handler exists; the marker does
+  # not mean the behaviour is optional. OpenAPI permits arbitrary `x-`
+  # extensions, so the validity guard is unaffected by the annotation.
   gawk '
-    /^components:/ { in_paths = 0 }
+    function flush_pending() {
+      if (pending != "" && !pending_planned) print pending
+      pending = ""
+      pending_planned = 0
+    }
+    /^components:/ { flush_pending(); in_paths = 0 }
     /^paths:/ { in_paths = 1; next }
-    in_paths && /^  \/[^ ]*:[[:space:]]*$/ {
+    !in_paths { next }
+    /^      x-planned:[[:space:]]*true/ { if (pending != "") pending_planned = 1; next }
+    /^    x-planned:[[:space:]]*true/ { path_planned = 1; next }
+    /^  \/[^ ]*:[[:space:]]*$/ {
+      flush_pending()
       path = substr($1, 1, length($1) - 1)
       sub(/^  /, "", path)
+      path_planned = 0
       next
     }
-    in_paths && /^    (get|post|put|delete|patch):[[:space:]]*$/ {
+    /^    (get|post|put|delete|patch):[[:space:]]*$/ {
+      flush_pending()
       method = toupper($1)
       sub(/:$/, "", method)
-      if (path != "") print method " " path
+      if (path != "" && !path_planned) pending = method " " path
     }
+    END { flush_pending() }
   ' "$1" | sort -u
 }
 

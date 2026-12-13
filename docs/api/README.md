@@ -68,10 +68,10 @@ During the transition period, some success fields will be mirrored at the top le
 - `openapi/winnerproxy-business.yaml`: WinnerProxy (Yggdrasil edge proxy) specification
 - `openapi/cascade-proxy.yaml`: Cascade proxy management API
 - `openapi/cascade-backend-v1.yaml`: Cascade proxy↔backend control-plane contract (`/v1`, mutual TLS). Not an Armorial business API: it does not follow the unified business response format. Implemented by the Avalon gateway (`internal/net/gateway/control.go`) and covered by the anti-drift checks since 2026-11-08
-- `openapi/ha-cupbearer.yaml`: HA-Cupbearer delivery + orchestration surface
+- `openapi/ha-cupbearer.yaml`: HA-Cupbearer delivery + orchestration surface, and the public mirror catalogue / mirror administration surface
 - `openapi/grail.yaml`: Grail artifact distribution upstream (origin + tiered pull-only mirrors). Not an Armorial business API: raw-byte and metadata endpoints do not follow the unified business response format
 - `openapi/webui-sdkhandler.yaml`: HA-WebUI-SDKHandler build/maintenance surface
-- `openapi/cupbearer-webui.yaml`: Cupbearer-WebUI ops panel — Armorial first-run surface (operation ledger, shared settings form, service selection, four-source import inspector). Not an Armorial business API: it uses the panel envelope `{"success", "message", "data"}` instead of the unified business format.
+- `openapi/cupbearer-webui.yaml`: Cupbearer-WebUI ops panel — Armorial first-run surface (operation ledger, shared settings form, service selection, four-source import inspector) plus the mirror administration area and the orchestration delivery and snapshot views (1.2.0), where the origin admin credential is held by the panel backend instead of the browser. Not an Armorial business API: it uses the panel envelope `{"success", "message", "data"}` instead of the unified business format.
 - `openapi/avalon-plugin-v1.yaml`: Avalon out-of-process plugin contract (manifest + events)
 - `openapi/cascade-plugin-v1.yaml`: Cascade out-of-process plugin contract (manifest + events; isomorphic to the Avalon one, `cascade-plugin/v1` namespace, `X-Cascade-*` signature headers)
 - `openapi/vicar-v1.yaml`: Vicar service command callbacks, proactive message submission and delivery status

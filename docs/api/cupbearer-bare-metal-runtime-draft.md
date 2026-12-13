@@ -1,6 +1,6 @@
 # Cupbearer bare-metal runtime and rollback specification
 
-Specification, 2026-12-14. Section 8 records the owner decisions. Sections 9 through 11 specify snapshot management, staged acceptance, retention, and backend portability. The [published OpenAPI contract](openapi/ha-cupbearer.yaml) applies until the corresponding changes are released.
+Specification, 2026-12-14. Section 8 records the owner decisions. Sections 9 through 11 specify snapshot management, staged acceptance, retention, and backend portability. This specification is registered in the [published OpenAPI contract](openapi/ha-cupbearer.yaml) as of version 1.19.0 (snapshot catalogue routes, merge job / maintenance window / retention / storage backend field surface, `baremetal.artifacts[]`, `orchestration.limits.max_batch`) with the corresponding error-code groups (`snapshot_*`, `merge_*`, `retention_*`, `backend_*`) in [error-codes.md](error-codes.md). The registered routes stay annotated `x-planned` until the implementation lands; while they are planned, this specification and the OpenAPI contract together remain the authoritative description of the behaviour, and no released implementation exists yet — the currently deployed Cupbearer still serves its earlier contract.
 
 ## 1. Runtime directory
 
