@@ -517,6 +517,10 @@ paths:
         from the beginning). `limit` bounds the batch (default 50; values
         outside 1-500 fall back to the default). `cursor` is the highest
         `seq` in the batch, or the submitted `since` when nothing is newer.
+        A batch filled to `limit` therefore holds the newest window: the
+        records below it stay reachable by requesting again with a lower
+        `since` (the full backlog is `since` empty, and mirrors get it from
+        `GET /v1/sync/changes`).
 
         Auth: read credentials or a registered node identity. A delivery
         spans channels, so any read token and any registered node identity
