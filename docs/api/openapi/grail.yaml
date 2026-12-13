@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grail API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     Contract for Grail, the HA ecosystem's artifact distribution upstream:
     an origin plus tiered pull-only mirrors, publishing signed artifacts
@@ -69,6 +69,18 @@ info:
     optional `deliveries` array so mirrors make deliveries visible; an
     upstream that omits the field stays valid. Every pre-existing path and
     schema is unchanged.
+
+    0.4.0 (2026-12-14): multi-artifact deliveries. `DeliveryService` gains the
+    optional `artifacts` array — every artifact the service delivers in
+    declaration order (the executable plus companions such as a front-end
+    archive), where `artifacts[0]` is the singular `artifact` mirrored verbatim.
+    The array appears only when a service ships more than one artifact, so a
+    single-artifact service keeps the 0.3.0 shape byte for byte and its derived
+    `delivery_id` is unchanged. `artifact` stays required: a consumer that reads
+    only the singular field still reads the executable. Origin validation (400,
+    unchanged `dist_delivery_artifact_digest_malformed`) checks the digest of
+    every declared artifact, not just the singular one. No path, no error code
+    and no pre-existing field changed.
 servers:
   - url: /
 
@@ -479,8 +491,9 @@ paths:
         same `delivery_id` with different content answers 409. Validation
         (400): `delivery_id` must match `[A-Za-z0-9._-]{1,128}`,
         `environment` must be non-empty, at least one service is required,
-        every service artifact `digest` must be `sha256:<64hex>` and
-        `service_id` values must be unique.
+        every declared service artifact `digest` (the singular `artifact` and
+        each `artifacts[]` entry) must be `sha256:<64hex>` and `service_id`
+        values must be unique.
 
         Auth: origin only (403 on a mirror) plus a publish token; a delivery
         spans channels, so any configured publish token is accepted.
@@ -906,12 +919,25 @@ components:
         panel_name: { type: string }
         commit: { type: string }
         artifact: { $ref: '#/components/schemas/DeliveryArtifact' }
+        artifacts:
+          type: array
+          description: >
+            Every artifact this service delivers, in declaration order (contract
+            0.4.0): the executable followed by companion artifacts (e.g. a
+            front-end archive shipped with the same service). Present only when
+            the service ships more than one artifact; `artifacts[0]` mirrors the
+            singular `artifact` verbatim. Consumers must read `artifact` as the
+            executable and treat the array as the complete set — an absent array
+            means exactly one artifact.
+          items: { $ref: '#/components/schemas/DeliveryArtifact' }
         desired: { $ref: '#/components/schemas/DeliveryDesiredState' }
       required: [service_id, git_repo, panel_name, commit, artifact, desired]
 
     DeliveryArtifact:
       type: object
-      description: The pinned artifact the service is delivered from.
+      description: >
+        One pinned artifact the service is delivered from — the singular
+        `DeliveryService.artifact`, or an entry of `DeliveryService.artifacts`.
       properties:
         project: { type: string }
         channel: { type: string }
