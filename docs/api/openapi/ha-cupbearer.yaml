@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.17.0
+  version: 1.18.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -167,6 +167,22 @@ info:
     Distribution operator envelopes gain top-level `message_code` /
     `message_params`; the node-facing distribution surface (whose envelope
     had no code field) gains top-level `code` / `params` beside `error`.
+
+    Since contract 1.18.0 the deploy surface carries the delivery (交付版本)
+    view: `GET /api/v1/deploy/deliveries` lists every delivery record this
+    instance discovered from its Grail upstream with its local disposition
+    (`state`, `policy_decision`, `matched_rule`, `pending_reason`),
+    `GET /api/v1/deploy/deliveries/{delivery}` returns the derived plan
+    (baseline, policy version, ordered steps flagged `rollbackable` /
+    `downtime` / `data` / `manual_recovery`), the approval state and every
+    execution record, `POST /api/v1/deploy/deliveries/{delivery}/approve`
+    approves the current plan (the body carries the `plan_digest` it
+    approves; 409 when the plan changed since it was shown) and
+    `POST /api/v1/deploy/deliveries/{delivery}/apply` applies an approved
+    plan. The two read endpoints are read-only like the other deploy views;
+    approve and apply are gated by X-Deploy-Token (fail-closed). The signed
+    delivery envelopes themselves are contracted in `openapi/grail.yaml`
+    (0.3.0).
 servers:
   - url: /
 
@@ -792,6 +808,153 @@ paths:
           description: Invalid or missing X-Deploy-Token
         '409':
           description: A run is already in progress
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/deliveries:
+    get:
+      summary: List discovered delivery records
+      description: >
+        Lists every delivery record (交付版本) this instance discovered from
+        its Grail upstream, newest first, with the local disposition of each
+        one: `state`, the `policy_decision` together with the `matched_rule`
+        that produced it, and the `pending_reason` when the delivery is not
+        actionable yet. Read-only; the record set is derived from the signed
+        delivery envelopes the node verified and stored. Returns 503 when
+        orchestration is disabled.
+      responses:
+        '200':
+          description: Discovered deliveries
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          count: { type: integer }
+                          deliveries:
+                            type: array
+                            items: { $ref: '#/components/schemas/DeployDeliverySummary' }
+        '503':
+          description: Orchestration disabled
+
+  /api/v1/deploy/deliveries/{delivery}:
+    get:
+      summary: Single delivery record (plan, approval, executions)
+      description: >
+        Full local view of one delivery: its disposition, the plan the
+        orchestrator derived for it (baseline, policy version and the ordered
+        steps, each flagged `rollbackable` / `downtime` / `data` /
+        `manual_recovery`), the approval state and every execution record.
+        Read-only. Returns 503 when orchestration is disabled.
+      parameters:
+        - name: delivery
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Delivery detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployDeliveryDetail' }
+        '404':
+          description: Delivery not found
+        '503':
+          description: Orchestration disabled
+
+  /api/v1/deploy/deliveries/{delivery}/approve:
+    post:
+      summary: Approve the current plan of a delivery
+      description: >
+        Approves the plan currently derived for the delivery. The body must
+        carry the `plan_digest` of the plan being approved: an approval binds
+        to exactly one plan, so when the plan changed since it was shown
+        (re-plan, policy change, re-delivered record) the approval is refused
+        with 409 and the current digest is returned. Approving a delivery
+        that needs no approval is a no-op. Auth: X-Deploy-Token
+        (fail-closed; 503 when no token is configured).
+      security:
+        - deployToken: []
+      parameters:
+        - name: delivery
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeployDeliveryApproveRequest'
+      responses:
+        '200':
+          description: Plan approved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployDeliveryDetail' }
+        '400':
+          description: Malformed body or missing plan_digest
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Delivery not found
+        '409':
+          description: Plan changed since it was shown (current plan_digest returned)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/deliveries/{delivery}/apply:
+    post:
+      summary: Apply an approved delivery plan
+      description: >
+        Starts executing the approved plan of a delivery: the steps run in
+        plan order against the live services, each one recorded so an
+        interrupted apply can be resumed. Single-flight: a second concurrent
+        apply (or an orchestration run) is rejected with 409. A plan that is
+        not approved yet, or whose policy decision refuses the apply, is
+        refused with 400 — never half-applied. Auth: X-Deploy-Token
+        (fail-closed; 503 when no token is configured).
+      security:
+        - deployToken: []
+      parameters:
+        - name: delivery
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: Apply started (execution record returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployExecutionRecord' }
+        '400':
+          description: Plan not approved, refused by policy, or blocked by preflight
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Delivery not found
+        '409':
+          description: An apply or orchestration run is already in progress
         '503':
           description: Orchestration disabled or deploy token not configured
 
@@ -2091,6 +2254,176 @@ components:
           items:
             type: string
             enum: [default, release, candidate, ci]
+    DeployDeliveryState:
+      type: string
+      description: >
+        Local disposition of one discovered delivery (contract 1.18.0):
+        `discovered` (envelope verified, nothing decided yet), `registered`
+        (recorded against the local state, no change to apply), `pending-approval`
+        (a plan exists and waits for an approval), `approved` (the current
+        plan is approved), `applying`, `applied`, `failed` (an execution
+        failed) and `rejected` (the policy refused the delivery).
+      enum: [discovered, registered, pending-approval, approved, applying, applied, failed, rejected]
+    DeployDeliverySummary:
+      type: object
+      description: One discovered delivery in the list view (contract 1.18.0).
+      required: [delivery_id, state]
+      properties:
+        delivery_id: { type: string }
+        seq:
+          type: integer
+          description: Origin-assigned monotonic sequence of the delivery record.
+        environment: { type: string }
+        issued_at: { type: string, format: date-time }
+        discovered_at: { type: string, format: date-time }
+        state: { $ref: '#/components/schemas/DeployDeliveryState' }
+        policy_decision:
+          type: string
+          description: >
+            What the local policy decided about this delivery (stable machine
+            token, e.g. apply / register-only / reject / wait).
+        matched_rule:
+          type: string
+          description: Name of the policy rule that produced `policy_decision`.
+        pending_reason:
+          type: string
+          description: >
+            Why the delivery is not actionable yet; absent when it is
+            actionable.
+        pending_reason_code:
+          type: string
+          description: >
+            i18n companion (contract 1.16.0 discipline): stable catalog key for
+            `pending_reason`; omitted when the text cannot be attributed to a
+            single template.
+        pending_reason_params:
+          type: object
+          additionalProperties: true
+          description: Interpolation params for `pending_reason_code`.
+    DeployDeliveryDetail:
+      type: object
+      description: >
+        Full local view of one delivery (contract 1.18.0): the disposition,
+        the derived plan, the approval state and every execution record.
+      required: [delivery_id, state]
+      properties:
+        delivery_id: { type: string }
+        seq: { type: integer }
+        environment: { type: string }
+        issued_at: { type: string, format: date-time }
+        discovered_at: { type: string, format: date-time }
+        state: { $ref: '#/components/schemas/DeployDeliveryState' }
+        policy_decision: { type: string }
+        matched_rule: { type: string }
+        pending_reason: { type: string }
+        pending_reason_code: { type: string }
+        pending_reason_params:
+          type: object
+          additionalProperties: true
+        services:
+          type: array
+          items: { type: string }
+          description: The `service_id` values carried by the delivery, in manifest order.
+        plan: { $ref: '#/components/schemas/DeployDeliveryPlan' }
+        approval: { $ref: '#/components/schemas/DeployDeliveryApproval' }
+        executions:
+          type: array
+          items: { $ref: '#/components/schemas/DeployExecutionRecord' }
+    DeployDeliveryPlan:
+      type: object
+      description: >
+        The plan the orchestrator derived for one delivery. `plan_digest`
+        identifies exactly this plan and an approval binds to it.
+      required: [plan_digest, baseline, policy_version, steps]
+      properties:
+        plan_digest:
+          type: string
+          description: 'sha256:<64hex> over the canonical plan.'
+        baseline:
+          type: string
+          description: The baseline the plan was derived against.
+        policy_version: { type: string }
+        created_at: { type: string, format: date-time }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/DeployPlanStep' }
+    DeployPlanStep:
+      type: object
+      description: One ordered step of a delivery plan.
+      required: [name, action]
+      properties:
+        name: { type: string }
+        action:
+          type: string
+          description: >
+            Stable machine token of the operation (e.g. read / create /
+            modify / stop / start / retire / recover / verify).
+        target:
+          type: string
+          description: The `service_id` (or the concrete resource) the step acts on.
+        detail: { type: string }
+        detail_code:
+          type: string
+          description: i18n companion (contract 1.16.0 discipline) for `detail`.
+        detail_params:
+          type: object
+          additionalProperties: true
+        rollbackable:
+          type: boolean
+          description: The step can be undone automatically.
+        downtime:
+          type: boolean
+          description: The step interrupts the running service.
+        data:
+          type: boolean
+          description: The step touches persistent data (migration / schema).
+        manual_recovery:
+          type: boolean
+          description: >
+            A failure of this step cannot be rolled back automatically; an
+            operator must recover.
+    DeployDeliveryApproval:
+      type: object
+      description: Approval state of the current plan of a delivery.
+      required: [required, approved]
+      properties:
+        required:
+          type: boolean
+          description: The plan declares `constraints.approval_required`.
+        approved: { type: boolean }
+        plan_digest:
+          type: string
+          description: Digest of the approved plan; present once approved.
+        approved_at: { type: string, format: date-time }
+        approved_by:
+          type: string
+          description: Caller identity recorded server-side (never a secret).
+    DeployExecutionRecord:
+      type: object
+      description: One execution attempt of a delivery plan.
+      required: [id, state, started_at]
+      properties:
+        id: { type: string }
+        plan_digest: { type: string }
+        state: { type: string, description: running | done | failed }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/OrchestrationStepRecord' }
+        notes:
+          type: array
+          items: { type: string }
+    DeployDeliveryApproveRequest:
+      type: object
+      description: >
+        Body of POST /api/v1/deploy/deliveries/{delivery}/approve. The
+        `plan_digest` is the plan the caller saw; a mismatch with the current
+        plan is 409.
+      required: [plan_digest]
+      properties:
+        plan_digest: { type: string }
+        comment: { type: string }
     DeployManifestHooks:
       type: object
       description: Optional `hooks` section of a bare-metal Tinyvisor deploy manifest.
