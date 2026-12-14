@@ -20,12 +20,14 @@ independently developed Rusted Warfare backend.
   keeps the short-code and lobby endpoints separate so that a stale lobby
   entry cannot bypass a switch to code-only access.
 
-## Design drafts
+## Design draft
 
-The following proposals leave the active contracts unchanged.
-
-- [Hosted rooms and native controls](Cascade-Avalon-Hosted-Rooms-Draft.md) covers the lobby, allocation, host selection and match lifecycle.
-- [RW room middleware and plugins](Cascade-Avalon-Plugin-Middleware-Draft.md) follows two 2v2 matches through host control, plugin decisions, engine confirmation and return to the lobby.
+[Rusted Warfare hosted rooms, controls and plugins](Cascade-Avalon-Hosted-Rooms-Draft.md)
+follows player-created and competition rooms from allocation to lobby return.
+See the [host policy](Cascade-Avalon-Hosted-Rooms-Draft.md#host-policy),
+[plugin interfaces](Cascade-Avalon-Hosted-Rooms-Draft.md#plugin-interfaces)
+and [SDK examples](Cascade-Avalon-Hosted-Rooms-Draft.md#write-and-test-one-plugin).
+Active contracts remain unchanged.
 
 ## Counterpart implementations
 
