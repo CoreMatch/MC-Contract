@@ -67,7 +67,7 @@ paths:
         UUID may be randomly generated, supplied by the caller, or looked up
         from a Mojang username. It does not bind any `mojang_uuid`. Mojang
         username lookup is public and does not verify ownership. Creation is
-        rejected when the UUID is already used by a local profile or the name
+        rejected when the UUID is already used by a local profile or permanently reserved, or the name
         collides with an existing profile.
       security:
         - BearerAuth: []
@@ -105,6 +105,76 @@ paths:
           description: '`profile_limit_exceeded` (per-account profile cap reached) / `profile_access_denied`'
         '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /player/profiles:
+    get:
+      summary: List the caller's Minecraft profiles
+      description: >-
+        Auth level 1, Armorial Core user bearer. Includes active profiles and profiles
+        awaiting permanent deletion. Accounts that have never created a profile receive
+        an empty list. Permanently deleted profiles are omitted.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: The unified success envelope contains data.profiles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [profiles]
+                    properties:
+                      profiles:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ManagedProfile'
+        '401':
+          description: '`invalid_credentials`'
+  /player/profiles/{profile_id}:
+    parameters:
+      - $ref: '#/components/parameters/ManagedProfileID'
+    delete:
+      summary: Schedule deletion of a Minecraft profile
+      description: >-
+        Auth level 1, Armorial Core user bearer. Disables the caller's profile immediately
+        and revokes its game tokens and join sessions. If the profile was the default,
+        the first remaining active profile by ID becomes the default. The profile still
+        counts toward the account limit until purged. Repeating the request preserves the
+        deadline. After three days, background cleanup purges the profile, permanently
+        reserves its UUID, and removes texture files when no other profile or HASkinLib
+        library entry references them.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ManagedProfileResponse'
+        '401':
+          description: '`invalid_credentials`'
+        '404':
+          description: '`profile_not_found`'
+  /player/profiles/{profile_id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ManagedProfileID'
+    post:
+      summary: Restore a Minecraft profile before its deletion deadline
+      description: >-
+        Auth level 1, Armorial Core user bearer. Restores the original profile, UUID,
+        and retained assets. The active default is preserved when one exists.
+        Revoked game tokens and join sessions remain revoked. Repeating the request
+        for an active owned profile succeeds.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ManagedProfileResponse'
+        '401':
+          description: '`invalid_credentials`'
+        '404':
+          description: '`profile_not_found`'
+        '409':
+          description: '`profile_deletion_expired` (the deadline passed before the background purge)'
   /player/profile/set-default:
     post:
       summary: Select the account's default profile
@@ -976,6 +1046,13 @@ paths:
           description: '`migration_rollback_failed` / `internal_error`'
 components:
   parameters:
+    ManagedProfileID:
+      in: path
+      name: profile_id
+      required: true
+      description: Minecraft profile UUID (32 hexadecimal characters or hyphenated UUID).
+      schema:
+        type: string
     MigrationIdPath:
       name: migration_id
       in: path
@@ -1003,6 +1080,15 @@ components:
       type: http
       scheme: bearer
   responses:
+    ManagedProfileResponse:
+      description: The unified success envelope contains the updated profile in data.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: '#/components/schemas/ManagedProfile'
     Error:
       description: Standard error response
       content:
@@ -1010,6 +1096,23 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    ManagedProfile:
+      type: object
+      required: [id, name, is_default, delete_after]
+      properties:
+        id:
+          type: string
+          description: Minecraft profile UUID as 32 lowercase hexadecimal characters.
+        name:
+          type: string
+        model:
+          type: string
+        is_default:
+          type: boolean
+        delete_after:
+          type: [string, 'null']
+          format: date-time
+          description: UTC recovery deadline, or null for an active profile.
     PlayerSummary:
       type: object
       description: >
