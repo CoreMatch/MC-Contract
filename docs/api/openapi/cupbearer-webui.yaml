@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cupbearer-WebUI Armorial first-run API
-  version: 1.2.0
+  version: 1.3.0
   description: >
     Contract for the Cupbearer-WebUI ops panel surface added for the Armorial
     first-run flow (spec: `knowledge/0009-armorial-first-run.md` in
@@ -581,8 +581,14 @@ paths:
         no container is started, nothing is written. `revision` binds the
         probe snapshot, the selection and the settings preview revision, so
         any input change invalidates it. Image references stay blocked until
-        parent release metadata provides them, and `apply_enabled` remains
-        false until Cupbearer-side compose override execution lands.
+        parent release metadata provides them. Since contract 1.3.0
+        `apply_enabled` reflects a live probe of the upstream container trigger
+        surface (`POST /api/orchestration/container-trigger`): it is true only
+        when the backend answers the unauthenticated probe with an
+        auth refusal, i.e. the route exists and is fail-closed. The trigger is
+        stack-level (per the published image references in the manifest), not
+        pruned to the reviewed selection; selections and `revision` remain
+        preview/ledger concerns.
       requestBody:
         required: true
         content:
@@ -1449,6 +1455,57 @@ paths:
           description: >
             Payload not streamable (`snapshot_payload_unavailable`,
             `snapshot_download_unsupported`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/container-trigger:
+    post:
+      summary: Trigger the stack-level container orchestration run
+      description: >
+        Proxies `POST /api/v1/deploy/container/trigger` (HA-Cupbearer contract
+        1.16.0) behind the panel session gate, injecting the server-side
+        deployment credential; the browser never sees it. No request body. The
+        run is stack-level: Cupbearer generates a compose override from the
+        published image references of container-path projects and hands it to
+        compose, answering a run snapshot. This is the execution surface that
+        `apply_enabled` in the container plan is probed against; it adds no new
+        permission scope over the existing orchestration proxies.
+      responses:
+        '202':
+          description: >
+            Run accepted; data carries the run snapshot
+            (`{id, type: container-trigger, state: running}`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, const: true }
+                  message: { type: string }
+                  data:
+                    type: object
+                    required: [id, type, state]
+                    properties:
+                      id: { type: string }
+                      type: { type: string, const: container-trigger }
+                      state: { type: string }
+        '400':
+          description: >
+            Stable upstream codes passed through: `container_stack_docker_unavailable`,
+            `container_stack_no_enabled_projects`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '409':
+          description: A container run is already active
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
@@ -2436,9 +2493,15 @@ components:
             type: string
         apply_enabled:
           type: boolean
+          description: >
+            True only when the upstream container trigger probe succeeded
+            (route present and fail-closed). Probe failure, missing local
+            deployment credential, an unknown upstream or an upstream that
+            accepts the unauthenticated probe (contract violation) all keep
+            it false, preserving the historic behaviour.
         apply_note:
           type: string
-          description: Why applying is not yet enabled (Cupbearer-side execution pending)
+          description: Why applying is not enabled (probe outcome and stack-level scope caveat)
         run_steps_note:
           type: string
           description: Points at the execution ledger endpoints for run and delivery
