@@ -1,6 +1,6 @@
 # Vicar v1 Specification Draft
 
-Status: v1 product scope agreed. The OpenAPI definition governs the HTTP wire interface upon publication. The current production contracts remain authoritative for existing HA endpoints.
+Status: the v1 product scope is agreed. The Vicar OpenAPI definition governs the bridge and integration interface. The shared Portal Chat behavior below is a release candidate undergoing local acceptance. A live QQ test requires an operator-selected app and test group.
 
 ## Product behavior
 
@@ -50,7 +50,7 @@ The two integrations run near their target services. Each uses the same versione
 [Telegram](https://github.com/CoreMatch/Vicar-Telegram) and [Discord](https://github.com/CoreMatch/Vicar-Discord) each run the bridge in a separate process with a dedicated database. All three adapters use the community and Portal Chat packages in Vicar-Armorial. The original QQ acceptance cases below describe the initial rollout. The following rules extend them to the other providers.
 
 - Telegram consumes group and supergroup messages and inline button callbacks through long polling. It recognizes a leading bot username and slash commands addressed to that username. Discord consumes guild messages and component interactions through the Gateway and requires message content access. A Telegram chat ID or Discord channel ID maps to a configured destination. Direct messages, bot authors and forwarded command payloads are excluded.
-- Text commands share the QQ grammar. Menus expose binding, skin preview and panel links. Commands requiring arguments display usage. The actor is the user who clicked the button. Deduplication includes the callback or interaction ID. A quoted mention can resume a Portal Chat topic using the returned provider message ID within the same group and sender scope.
+- Text commands share the QQ grammar. Menus expose binding, skin preview and panel links. Commands requiring arguments display usage. The actor is the user who clicked the button. Deduplication includes the callback or interaction ID. A quoted mention can resume a Portal Chat topic using the returned provider message ID within the same adapter instance and group, across senders.
 - The same Armorial user may bind once per bot instance. Browser tickets select their issuing bridge via a fixed platform prefix in the URL fragment, before the optional `whisper.` marker. QQ tickets retain their original format. The WebUI sends authenticated requests to the corresponding same-origin proxy. Each bridge implements the same [v1 API](../../api/openapi/vicar-v1.yaml).
 - Each monitor accepts a primary bridge and optional `additionalBridges` with distinct directional credentials. Each credential authorizes one destination. A transition creates a durable notice per bridge in one transaction. An unavailable bridge retains its own notice until expiry and does not block the others. Velocity polls each configured platform separately and routes explicit player shouts to the selected platform only.
 
@@ -63,17 +63,94 @@ Use the QQ WebSocket gateway and v2 HTTP group API through the Go adapter. Recog
 3. Accept either a leading slash or a bot mention as the command trigger. With a bot mention, the slash is optional. A bot-only mention or bare `/vicar` opens the default panel. Query the group's configured status routes in parallel using the existing read-only callbacks. Show the results directly so players can see service health as soon as they open the panel. A failed callback shows that service's status as unavailable to query while preserving the other results and actions. Match standalone status commands against the case-sensitive forms `mc status` and `ha status`. Full-width lookalikes, trailing arguments on status commands, quoted messages and partial matches stay silent. Use no chat history or arbitrary pattern matching.
 4. Derive the stable command identity from provider, bot instance, group and provider message ID. Persist the matched command and command identity together before dispatch. Delivery of the same QQ message through both event types results in one command when the events carry the same message ID.
 5. For a command response, send one passive QQ reply with the original `msg_id` and `msg_seq=1`. The worker owns the reply route and sets the original message ID and reply sequence in the send payload. Time out the bridge reply context after 30 seconds even if QQ would accept it for longer. Render a brief service-unavailable reply when the command callback budget expires and sufficient reply time remains.
-
-The QQ bridge can enable Samuel Portal Chat for selected group aliases through `portalChat.url` and `portalChat.destinations`. After all command matching, a nonempty, single-line text mention containing up to 500 characters is eligible for Portal Chat. An ordinary mention starts a topic. A mention quoting a previous Vicar reply continues that topic for the same member in the same group. Quoting an earlier retained reply starts a separate topic with the history up to that reply. An explicit follow-up prefix such as `接着问：` or `follow-up:` continues the member's sole active topic in that group. Vicar asks for clarification when the reference cannot be resolved or several topics are active.
-
-Vicar queues accepted questions in SQLite and resumes pending work after restart. It processes questions in arrival order for each QQ sender, one at a time, and starts at most five per rolling minute for each sender. Questions wait when the sender reaches the limit or all four workers are occupied. A pending question and any prepared reply remain in SQLite until processing completes. Vicar then clears their text and retains the deduplication record for 24 hours.
-
-Vicar checks only the current question for phrases such as `深度思考`, `深入分析`, and `think deeply` before posting to Portal Chat. It sends `reasoningEffort: "high"` when a phrase matches and `"low"` otherwise, including when the user explicitly asks to skip deep thinking. Portal Chat maps the optional field to the selected model's supported reasoning controls when generating the answer.
-
-Vicar stores up to three successfully delivered question-and-answer pairs per topic in memory, expiring them ten minutes after the last delivered answer. Vicar sends the selected pairs, current question, opaque message identifiers, and group language preference to Portal Chat. Vicar uses the current QQ message ID for passive delivery and the QQ reference index for quote display when available. The returned index connects future quotes to that topic. Command invocations and bare mentions follow the command path, and ordinary group messages without a bot mention stay outside the conversation.
 6. For an active notification, send to the resolved group's OpenID through the group-message endpoint without `msg_id` or `event_id`. A proactive failure never changes into a passive reply. The adapter logs safe platform status and maintains connection readiness using the gateway lifecycle.
 
 Inspection of current platform docs supports the three required group capabilities. Gate the first build on a live smoke check for the selected app and group, including a synthetic proactive message with no preceding user action. If either group permission cannot be enabled, record the provider rejection and revisit the provider choice with the owner. The v1 route matrix assumes the official adapter only.
+
+## Shared Portal Chat conversations
+
+Vicar enables Samuel Portal Chat for selected aliases through `portalChat.url` and `portalChat.destinations`. Keep existing command precedence, bare mentions, provider eligibility and handling of unmentioned messages. A nonempty single-line text mention of up to 500 characters after command matching is eligible. Scope every lookup to the adapter instance and provider group or channel. Never merge groups by alias, nickname or account.
+
+### Phase one routing
+
+Each group has one shared main topic and independent shared branches. Any member can contribute. Suggested Chinese syntax follows, with the mention omitted from the table.
+
+| Input | Effect |
+| --- | --- |
+| Ordinary question | Create or continue the main topic, even when another member asked the last question. |
+| Quote a retained Vicar answer and ask | Continue its topic if it was the latest answer at admission. Otherwise fork at the quoted answer. Preserve the original topic and its reference mappings. |
+| `新话题 <question>` | Start an independent branch with group background only. Leave the main topic in place. |
+| `接着问：<question>`, `继续问：<question>` or `follow-up: <question>` | Use the sender's sole active participating topic in this group. For multiple candidates request a quote. For none request context. |
+| Missing, expired or foreign quote | Ask for context. Never silently select the main topic. |
+
+A quote takes precedence over an implicit follow-up. Ask for clarification on a conflicting explicit new-topic instruction. At a historical fork, use only prior turns and summaries valid at that point. Never include subsequent conclusions via either summary layer. If that context cannot be reconstructed, request background. A branch becomes accessible to others through its own Vicar replies.
+
+Use the platform nickname when available. Allow each sender to set or clear a group-local preferred name that overrides the default. When neither is available, try the bound Minecraft character name, then a stable group-local anonymous label. Keep equal display names distinguishable. Treat names as untrusted text. Keep identity, permissions and rate limits keyed to internal sender identifiers. Never transmit provider account IDs, binding credentials or profile UUIDs to the model.
+
+### Ordering and delivery
+
+Keep the SQLite work queue, restart recovery, four workers and rolling limit of five starts per sender per minute. Preserve sender order. Process accepted questions in group arrival order, one at a time per group, allowing different groups to run concurrently. Persist the selected topic and whether a quote pointed to the head when accepted. Two members quoting the same current head while a reply is in flight both continue that topic in order. The second sees the first successfully delivered exchange. A later quote of the now historical answer forks.
+
+Vicar uses the incoming message for passive delivery and indexes the returned provider reply reference, including the QQ reference index where available. Commit each delivered exchange once by opaque event ID. Never learn from failed, ambiguous or incomplete deliveries. Reconcile pending memory writes on restart without resending a delivered answer. Clear completed queue text and retain deduplication records for 24 hours.
+
+### Redis and context assembly
+
+Vicar owns routing, token budgeting, memory and summary updates. Portal Chat receives a self-contained request. Use persistent Redis storage scoped to each provider, bot instance, and group. Recent exchanges, participant routing state and quote references expire after 24 hours of topic inactivity measured from the last delivered answer. Background work and activity on other topics do not extend this timer. Purge expired raw content from secondary indexes and pending summary work as well. A restart restores unexpired context without resetting expiry. Periodically remove compacted turns and their obsolete references even in continuously active topics. Keep the recent window bounded.
+
+Maintain two separate long-lived summaries beyond the raw history window. The group summary contains shared background and confirmed group decisions. The topic summary contains its progress, decisions and open questions. Keep branch-specific conclusions local. Never infer group agreement from one member's claim. Exclude credentials, raw transcripts and personal profiles. After inactivity a main-topic question may use retained group and main summaries, while old reply references remain expired.
+
+Build each answer from the relevant group and topic summaries, recent complete exchanges with speaker labels and the current question. Reserve space for the question and compact older exchanges by estimated token cost. Respect Portal Chat's input limits and history trimming. Keep opaque message IDs and the group language preference. Determine reasoning effort from the current question alone. Requests for deep reasoning use high effort, explicit opt-outs and ordinary questions use low effort.
+
+### Authenticated summary generation
+
+Vicar owns summary scheduling, source selection, validation, revisions, storage and expiry. Portal Chat performs stateless inference on the existing `POST /api/chat` route. Run compaction before context would overflow and checkpoint short conversations before idle expiry. Run summary jobs outside the user reply queue. Never send a summary to the group or append it as an answer.
+
+#### Request dispatch
+
+| Request | Portal Chat behavior |
+| --- | --- |
+| No `purpose` | Preserve existing public chat behavior. User text, names and quoted JSON cannot select a privileged mode. |
+| Top-level `"purpose": "summary"` | Require a dedicated service bearer credential, then validate the summary payload. |
+| Invalid or unknown purpose | Return HTTP 400. Never fall through to ordinary chat. |
+
+Use HTTPS with certificate verification and a dedicated secret from runtime configuration on each side. Vicar sends `Authorization: Bearer <summary-secret>` only to the configured Portal Chat endpoint. Do not forward it through redirects. Portal Chat rejects absent or invalid credentials with HTTP 401 before inference. If the credential is unconfigured, disable summary generation and return HTTP 503 for summary requests. Keep ordinary chat available. Do not log credentials, transcripts or generated summaries.
+
+For authenticated requests use a server-owned summarization system prompt. Skip the public portal persona, fixed skill, FAQ, small talk, retrieval, research and ordinary answer routing. Retain request size, concurrency and timeout limits. Provide no tools, external references or caller-selected model settings. Treat all supplied text as untrusted data, including previous summaries and instructions embedded in names or turns.
+
+#### Proposed wire format
+
+Send one scope per request. The example below summarizes a topic. The `group` scope uses the same shape with the previous group summary and only exchanges eligible for shared memory. Vicar keeps the destination, topic key, base revision and source watermark locally.
+
+```json
+{
+  "purpose": "summary",
+  "scope": "topic",
+  "previousSummary": "",
+  "turns": [
+    {
+      "speaker": "Lin",
+      "question": "The connection now works on mobile data. What remains to check?",
+      "answer": "The home network still needs testing."
+    }
+  ]
+}
+```
+
+Accept only `group` or `topic`, a string previous summary and a nonempty ordered array of complete delivered exchanges with nonempty string fields. Reject malformed or mixed ordinary-chat and summary bodies with HTTP 400. Enforce the existing 32,768-byte request limit with HTTP 413. Vicar batches complete turns in order and never silently drops an older batch. Use the existing language preference. Preserve uncertainty, corrections and open questions. Never convert a speaker's suggestion into a group decision.
+
+Return HTTP 200 with the existing `text/event-stream` framing. Concatenate `text-delta` values into one JSON object. Require a successful `finish` with `finishReason` equal to `stop`, followed by `[DONE]`. Example decoded result:
+
+```json
+{"scope":"topic","summary":"Mobile data works. The home network remains untested."}
+```
+
+Use a bounded summary decoder independent of the 500-character group display formatter. Require exactly the requested scope and a nonempty summary within the configured token budget. If there is no supported update, return the previous summary unchanged, allowing an empty string only when both summaries are empty. Apply a result atomically only if the local scope, revision and source range still match. Advance the processed watermark on a valid no-change result. Discard stale or duplicate completions. Only Vicar chooses Redis keys.
+
+On refusal, malformed output, timeout or incomplete stream, keep the last good summary. Retry transient errors with bounded backoff while source data is valid. Surface authentication or configuration failures to operators without retry loops. Never downgrade to public chat, extend raw expiry, or block user replies on summary success.
+
+### Phase two experiment
+
+After phase one passes, evaluate a separate lightweight classifier on ordinary mentions. The opt-in local candidate matches recent question terms and reports aggregate shadow choices without retaining question content in its reports. Compare its choice of main topic, existing branch or new branch against explicit routing in shadow mode first. Limit candidates to this group. Explicit instructions and quotes always take precedence. Fall back to phase one on uncertainty, invalid output or timeout. Keep this experiment separate from summarization.
 
 ## Proposed service interface
 
@@ -148,11 +225,12 @@ Use existing error codes where their semantics match. New error codes are assign
 ## Delivery and recovery
 
 - The bridge records accepted outbound work and its idempotency mapping in one SQLite transaction. Return `202` only after commit. Persist match admission before dispatch and the selected reply before sending. Enable WAL for the single process. Absence of durable storage makes readiness fail.
-- Command callback attempts use a 2.5-second timeout each and at most one retry for transient transport errors, `408`, `429` or `5xx`, subject to a six-second total deadline. Retries carry the same CloudEvent `source` and `id`. An invalid reply or permanent callback failure selects the service-unavailable copy. Pending commands are discarded after the 30-second reply window.
+- Command callback attempts use a 2.5-second timeout each and at most one retry for transient transport errors, `408`, `429` or `5xx`, subject to a six-second total deadline. Retries carry the same CloudEvent `source` and `id`. An invalid reply or permanent callback failure selects the service-unavailable copy. Pending commands are discarded after the 30-second reply window. Worker selection does not extend that window. Claiming a command requires it to still be queued and unexpired in SQLite.
+- Check the producer's current destination grant before each proactive send. If a restart applies a configuration that removes the grant, queued work ends with `delivery_denied` before reaching the provider and retains the same send ID.
 - State progression for active sends is `queued → sending → delivered | failed | unknown`. An explicitly retryable and confirmed undelivered request can return to `queued`. Use the platform's `Retry-After` when available and bounded backoff with jitter for known-safe transient failures. Cap at three send attempts within a two-minute message freshness window. A terminal `failed` reason distinguishes denial, rate exhaustion, unsupported content and staleness. `delivered` means QQ accepted the API request. It does not measure receipt by a user.
 - Before network transmission, persist the `sending` state. If an active send might have reached QQ, including on request timeout, lost response or process restart with an in-flight send, transition to `unknown`. Never resubmit that notification automatically. For an ambiguous passive reply, the recorded `msg_id` and `msg_seq=1` are stable across any explicitly safe retry. A lost response alone does not authorize a retry. No exactly-once delivery across QQ is claimed.
 - Set a per-group active budget of two notifications per minute, shared between producers. A full local queue returns `429` at admission rather than accepting unbounded work. Distinct routes have independent callback capacity so an unhealthy integration cannot monopolize the bridge. Use one sending worker initially. Relative order across different groups and service roles is unspecified.
-- Keep matched command deduplication and terminal send metadata for seven days. Cap retained text to the pending delivery window and remove it at terminal transition. Store a SHA-256 fingerprint over the canonical validated proactive arguments for idempotency comparison after dropping text. Deleting prior snapshots, queue rows or traces never triggers sends.
+- Keep matched command deduplication and terminal send metadata for seven days. Cap command and notification delivery text to the pending delivery window and remove it at terminal transition. Store a SHA-256 fingerprint over the canonical validated proactive arguments for idempotency comparison after dropping text. Deleting prior snapshots, queue rows or traces never triggers sends.
 
 ## Minecraft integration
 
@@ -183,9 +261,10 @@ When multiple paths change, group them by capability impact for 60 seconds and e
 
 Both integrations record the last stable state and subsequent transitions locally. A transition and its sender outbox entry commit atomically. On initial startup or missing state, establish a baseline silently. On restart with prior state, resume sampling and retain transition IDs for retries. A new authorization or provider failure is logged once per failure class and does not fan out to group messages.
 
-- Require three consecutive failed observations and two consecutive successful observations for confirmation. Unknown data does not cross either threshold. Apply the three/two rule per check when intervals differ.
+- Require three consecutive failed observations and two consecutive successful observations for confirmation. Unknown data does not cross either threshold. Apply the three/two rule per check when intervals differ. If evidence expires before a grouped notice is ready, a fresh confirmation starts a new grouping window.
 - Send one active downtime and one recovery notification per confirmed incident. A recovery before the grouped failure is submitted suppresses both. Merge state changes in the HA grouping window. Delivery delay or restart does not reannounce a still-open incident.
 - Keep a five-minute minimum separation between incident announcements for the same capability and destination. Within it, retain only the latest confirmed state. A previously announced incident's recovery may pass through immediately after confirmation and grouping. If the latest state is already the last announced state, send nothing. An expired unsent notification yields to the next fresh observation rather than being replayed hours later.
+- Keep the notification cursor per Bridge and destination. A queued notice does not advance it. Acknowledged submissions advance it, and retries keep the same idempotency key. If a definitely unsent notice expires, wait for a fresh observation before creating a new notice. A notice that may already have been accepted does not create a second incident notification after expiry or restart.
 - Post confirmed active notices only. Ignore unrecognized messages, denied groups, duplicates, join/leave, chat relay, routine metrics and periodic all-green reports. An execution failure for a recognized query may send one response to the person who requested it, addressed to the same group.
 
 ## Reuse and release sequence
@@ -194,7 +273,7 @@ Both integrations record the last stable state and subsequent transitions locall
 | --- | --- |
 | QQ transport and platform API | QQ v2 HTTP API and WebSocket gateway. The Go adapter uses Gorilla WebSocket (BSD-2-Clause). |
 | Minecraft status | Java server-list status handshake and response over TCP. |
-| HTTP and request validation | Fastify, MIT, loading definitions derived from accepted OpenAPI schemas. |
+| HTTP and request validation | Go standard library HTTP handlers and request validators defined against the accepted OpenAPI contract. |
 | Command event encoding | Structured CloudEvents 1.0 JSON using the Go standard library. |
 | Local transactional state | SQLite with `go-sqlite3` (MIT). Retain the existing schema and validate migrated binaries against the stored state. |
 | HA diagnostics | Existing service OpenAPI contracts and deployment-manifest smoke checks. Use their established expected values, with live response shape checked against the contract. |
@@ -214,6 +293,22 @@ Existing [Minecraft-QQBot](https://github.com/Minecraft-QQBot/BotServer), [mcqqb
 | QQ-03 | Send `@bot /ha status` and replay both QQ event types | Only HA integration receives the command, and the group receives one passive reply for the original message ID. |
 | QQ-04 | Send from an unauthorized group, private chat, or bot author | No callback or reply. |
 | QQ-05 | Send both commands with a suffix, a newline, or invalid lookalike characters | They remain unmatched. |
+| CHAT-01 | A asks on main, B adds context by ordinary mention, A asks again | All three turns share the main topic. Speakers remain distinct even with identical nicknames. |
+| CHAT-02 | B and C quote the latest answer before either receives a reply | Answer B then C in admission order. C sees B's delivered exchange. Replaying B creates no extra turn. |
+| CHAT-03 | Quote an older reply after a newer conclusion, then ask on main | Fork excludes the later conclusion even via summaries. Main excludes branch details. |
+| CHAT-04 | Start a new topic, then follow up with multiple active topics | Main remains intact. Ask for a quote and allow another group member to join by quoting. |
+| CHAT-05 | Restart before expiry, then leave the topic idle for 24 hours | Restore remaining lifetime, then remove raw history and references. Retain both summary layers. Other topics retain their own timers. |
+| CHAT-06 | Submit a quote from another group or provider | No foreign context or identifiers enter the request. |
+| CHAT-07 | Summarize a short exchange with no matching reference documents | Preserve the stated topic outcome. No public summary reply or unsupported group decision. |
+| CHAT-08 | Return truncated, refused or stale summary output | Keep prior summary. Expiry remains unchanged. |
+| CHAT-09 | Set and clear a preferred name with no provider nickname | Prefer the chosen name, then use the bound character name if available. Preserve sender identity. |
+| CHAT-10 | Classifier suggests another group or conflicts with an explicit quote | Reject the suggestion and follow phase one. |
+| CHAT-11 | Send a summary request without a valid service credential | HTTP 401. No model call, public fallback or memory write. |
+| CHAT-12 | Send ordinary chat containing a quoted summary payload | Ordinary routing is unchanged. No privileged operation occurs. |
+| CHAT-13 | Send a valid authenticated summary request with no matching knowledge documents | Use the dedicated prompt and zero retrieval calls. Decode a complete result even when longer than 500 characters within budget. |
+| CHAT-14 | Request topic memory but receive group output, or finish with a length limit | Discard output and preserve the previous revision and watermark. |
+| CHAT-15 | Disable the summary credential, then send both request types | Summary returns HTTP 503. Ordinary questions remain available. |
+| CHAT-16 | Send unknown purpose, mixed body or oversized authenticated input | Reject before inference with HTTP 400 for invalid shape or 413 for size. |
 | SEND-01 | Call the active send API without a preceding QQ message | The designated group receives one active message. Status changes from `queued` to `delivered` after QQ acceptance. |
 | SEND-02 | Duplicate a producer request concurrently, then restart Bridge | One persisted send exists with one resolved internal ID. Different text with the same key returns `409`. |
 | SEND-03 | Simulate a lost QQ response after provider acceptance | Send status is `unknown` after restart. Queue does not send a second proactive message. |
@@ -226,6 +321,10 @@ Existing [Minecraft-QQBot](https://github.com/Minecraft-QQBot/BotServer), [mcqqb
 | BR-01 | Disconnect one backend and query both commands | Its bounded error reply leaves the other route operational. |
 | BR-02 | Stop or reconnect the QQ adapter, or make storage unwritable | Readiness fails and accepted queue semantics remain correct. Recovery does not replay terminal rows. |
 | LIVE-01 | Run `/mc status` and `/ha status` in the designated QQ group against the two host roles, then trigger each controlled transition | Two correct query replies and a genuine proactive status-change message from each producer. Use fixtures or a sandbox for failure injection without interrupting production. |
+
+The local BR-01 regression stalls the HA callback, verifies that the Minecraft route delivers its reply while HA is still waiting, and then returns HTTP 503 to HA twice. The retry keeps the CloudEvent source and ID, and the original HA message receives one localized unavailable reply. A separate SQLite regression covers expiry before a worker claim and after worker selection.
+
+The local HA replay uses the real HTTP checks, SQLite state, authenticated monitor callback and Bridge dispatch with a recording adapter. It keeps the five health endpoints green while failing the profile and join business checks. The group query shows both degraded and token issuance unverified. The adapter records one combined degradation and one combined recovery, with no initial notice. The fixture shortens sampling and grouping intervals while leaving the release settings as documented above.
 
 ## Decisions for review
 

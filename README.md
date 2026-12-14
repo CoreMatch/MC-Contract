@@ -17,6 +17,7 @@ Armorial Contract gives Armorial service integrators versioned API schemas, Open
 
 - [Armorial Contract on GitHub](https://github.com/CoreMatch/MC-Contract) — canonical repository
 - [OpenAPI definitions](docs/api/openapi/) — versioned service contracts
+- [Vicar](docs/api/openapi/vicar-v1.yaml) — commands, notification delivery, bindings, and chat relays
 - [Business API drift check](scripts/check-business-api-drift.sh) — route-to-contract comparison
 - [Armorial Wiki](https://wiki.mcnb.dev/) — deployment and development documentation
 
