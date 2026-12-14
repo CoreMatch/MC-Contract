@@ -20,6 +20,13 @@ independently developed Rusted Warfare backend.
   keeps the short-code and lobby endpoints separate so that a stale lobby
   entry cannot bypass a switch to code-only access.
 
+## Design drafts
+
+The following proposals leave the active contracts unchanged.
+
+- [Hosted rooms and native controls](Cascade-Avalon-Hosted-Rooms-Draft.md) covers the lobby, allocation, host selection and match lifecycle.
+- [RW room middleware and plugins](Cascade-Avalon-Plugin-Middleware-Draft.md) follows two 2v2 matches through host control, plugin decisions, engine confirmation and return to the lobby.
+
 ## Counterpart implementations
 
 - Proxy side: `CoreMatch/Cascade` (edge proxy; client ingress, HRPAuth
