@@ -148,8 +148,13 @@ paths:
         where enabled.
 
         Authentication: client authentication per RFC 6749 (client_id /
-        client_secret, basic or post). Idempotency: each call issues fresh
-        tokens; a `refresh_token` grant rotates the refresh token.
+        client_secret, basic or post). Each successful call issues fresh
+        tokens. A successful `refresh_token` grant consumes the previous
+        refresh token and starts a new inactivity window. The default and
+        maximum window is 14 days from token issuance or rotation.
+        Deployments may configure a shorter lifetime. At expiry, the
+        refresh grant returns `oauth_invalid_grant` and the user must
+        authorize again.
       responses:
         '200':
           description: Token issued
