@@ -1,6 +1,6 @@
 # Hosted room plugins and competition control
 
-**Status** — Research draft for the second delivery phase of [Relay-style player rooms](Cascade-Relay-Rooms-Spec.md#confirmed-delivery-scope). The owner decisions below are pending. The [Cascade plugin contract](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon plugin contract](../../api/openapi/avalon-plugin-v1.yaml) define the current wire behavior. This document builds on the [hosted rooms design](Cascade-Avalon-Hosted-Rooms-Draft.md#plugin-interfaces).
+**Status** — First-release policy approved for the second delivery phase of [Relay-style player rooms](Cascade-Relay-Rooms-Spec.md#confirmed-delivery-scope). The [Cascade plugin contract](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon plugin contract](../../api/openapi/avalon-plugin-v1.yaml) define the current wire behavior. This document builds on the [hosted rooms design](Cascade-Avalon-Hosted-Rooms-Draft.md#plugin-interfaces).
 
 ## Current contracts and implementation
 
@@ -31,16 +31,18 @@ Implementation references at review time include Avalon `internal/hosted/local.g
 
 ### Control and decisions
 
+- The competition service supplies the fixture and versioned roster. Use a local 2v2 fixture during development. An Arena adapter can supply the same input after an authoritative RW roster source is available.
+- First-release control uses authenticated push. The competition service calls room creation and control operations and fetches receipts for pending or uncertain operations.
 - A creation retry uses the same fixture identity and request ID. Resolve an uncertain response by reading the reservation or operation receipt. A subsequent operation binds the room generation, active grant, operation ID, expected revision and typed arguments. Reusing an operation ID with different arguments returns a conflict. Authorize separately for creation, control and renewal.
 - Native player controls and competition service controls feed the same operations and enforce their respective room grants. A verdict identifies the checked revision. If the roster, grant or relevant engine state changes before commit, discard the verdict and require a fresh operation. A successful confirmation advances the revision and emits one observation.
-- Use one bounded deadline across the decision. Distinguish explicit denial, timeouts and unavailable inputs in receipts and metrics. The decision below determines whether a newly designated competition check can block Start on absence. Existing v1 plugins retain their current behavior.
+- Use one bounded deadline across the decision. A required competition check must affirm Start for the current revision. A timeout or unavailable decision leaves the room waiting and gives the service a reason in the operation receipt. Count explicit denials, timeouts and unavailable inputs separately. Ordinary rooms and existing v1 callbacks retain their fail-open behavior on callback failures.
 - Provide one developer SDK surface, with separate Cascade and Avalon protocol adapters. The draft proposes an initial Go reference SDK with language-neutral OpenAPI schemas, signed request and acknowledgement fixtures, a read-only callback context, deadlined handlers and result deduplication helpers. The control client belongs to a separate SDK package and uses its own authorizations.
 
-### Settlement and replay
+### Settlement and delivery
 
 - Freeze match ID, room generation, fixture ID where applicable, confirmed participants and teams at start. A result carries the match identity, terminal reason and outcome. Represent a win, draw, abandonment and unknown outcome explicitly. Keep an unknown outcome out of automatic scoring until it is reconciled. Restrict payloads to scoped participant references and omit credentials and invitation codes.
-- Decide the durable boundary before enabling competition scoring. Store recoverable results outside the room's temporary directory. Persist before returning a successful storage receipt to the room. Preserve one event ID across retries and use match ID for scoring idempotency. A duplicate report cannot change a final outcome. Corrections, if required, need a separately authorized revision with an audit trail.
-- Result delivery must run independently from lobby return and instance cleanup. Retention expiry, manual recovery, store outages and any accepted loss are visible in status and logs. The chosen delivery policy determines whether a competition-result read API is part of the first release.
+- Use Avalon's bounded retry semantics for both competition and ordinary result delivery. Keep the managed-room outbox in a longer-lived service outside temporary room directories. Persist accepted queue records before acknowledging the handoff. Retained records survive room cleanup and delivery-worker restart. Preserve one event ID across retries and use match ID for scoring idempotency. A duplicate report cannot change a final outcome. Corrections, if required, need a separately authorized revision with an audit trail.
+- Run delivery independently from lobby return and room cleanup. Queue capacity and retention limits apply. A recipient may miss a result after eviction or expiry, and a failed handoff can prevent it from entering the queue. Count and log those cases separately. The first-release recovery window is the retry queue's configured retention and capacity.
 
 ## Acceptance cases
 
@@ -49,17 +51,17 @@ Implementation references at review time include Avalon `internal/hosted/local.g
 | Legacy plugin in a room with the new middleware | Existing signed v1 callbacks still accept their negotiated payloads. A legacy plugin is consulted once per attempt. |
 | Competition creation and first start | Repeated fixture requests reserve one generation. No player seat is granted to the service. An authorized service can apply a team plan and start with confirmed seats. A guest or observer cannot do either. |
 | Start check races a roster change | While a check is pending, a seated player leaves. The stale approval produces zero Start calls and zero confirmed-start observations. |
-| Timeouts and retries | Exercise a denied verdict, an unavailable check and an uncertain control reply. Record distinct outcomes and show that retry cannot commit an operation twice. |
-| Room closes while its scoring recipient is offline | Reclaim the room. Verify the selected retention and recovery policy after both room and manager restart. Replay the same stored result twice and record one scoring effect. |
+| Timeouts and retries | A required competition check times out and leaves the room waiting. The same timeout under v1 behavior permits a valid ordinary-room start. A control retry after an uncertain reply returns the existing receipt and cannot apply the operation twice. |
+| Room closes while its scoring recipient is offline | Reclaim the room and restart the delivery worker. Deliver a retained result after the recipient returns and record one scoring effect across duplicate attempts. Force queue capacity eviction, retention expiry and a failed handoff separately, and verify the corresponding counters and logs. |
 | Result identity and corrections | Two players may share a display name. Scoring still uses participant references fixed at start. An unknown outcome does not award a win. A stale report cannot affect another room generation. |
 
-## Owner decisions required
+## Approved first-release decisions
 
-| Decision | Suggested first release | Alternative |
-| --- | --- | --- |
-| Competition authority and roster | Have the competition service submit a versioned roster with the fixture. Use a local 2v2 fixture in development. Add an Arena adapter after an authoritative RW roster source is identified. | Require Arena to supply the authoritative fixture roster before delivering competition support. |
-| Service control transport | Ship authenticated push with creation, operations and receipt lookup. Add server polling when a consumer needs it. | Ship both authenticated push and polling in the first release, sharing operation IDs and receipts. |
-| Missing competition verdict | Keep v1 and ordinary rooms fail-open. An explicitly required competition check must affirm Start. On timeout, keep that room waiting and tell the service why. | Keep all checks fail-open, including competition checks. |
-| Settlement durability | Store competition results outside ephemeral room directories, preserve unacknowledged records for reconciliation and expose lookup or replay by match ID. Keep ordinary plugin notifications on their existing bounded queue. | Use a bounded result queue for all room types. Expose expiry and drops and accept that an offline consumer can miss a result. |
+| Decision | Approved on 2026-12-16 |
+| --- | --- |
+| Competition authority and roster (`1A`) | The competition service submits the fixture with its versioned roster. |
+| Service control transport (`2A`) | Authenticated push for room creation, operations and receipt lookup. |
+| Missing competition verdict (`3A`) | A missing required competition verdict leaves the room waiting. Ordinary rooms and legacy plugins keep fail-open behavior. |
+| Settlement delivery (`4B`) | Use a bounded, expiring retry queue for both room types. Surface result loss due to eviction, expiry or failed handoff. |
 
-Once these decisions are recorded, specify the additive wire changes in OpenAPI and agree on acceptance fixtures before updating the runtime or publishing the SDK.
+Specify the additive wire changes in OpenAPI and agree on acceptance fixtures before updating the runtime or publishing the SDK.

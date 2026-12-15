@@ -2,7 +2,7 @@
 
 This draft is now part of [Rusted Warfare hosted rooms, controls and plugins](Cascade-Avalon-Hosted-Rooms-Draft.md). Follow the section links below for the current design.
 
-See [Hosted room plugins and competition control](Cascade-Avalon-Plugin-Spec.md) for the second-phase contract research and pending owner decisions.
+See [Hosted room plugins and competition control](Cascade-Avalon-Plugin-Spec.md) for the second-phase contract research and approved first-release policy.
 
 ## [Two ways to play the same 2v2](Cascade-Avalon-Hosted-Rooms-Draft.md#two-ways-to-play-the-same-2v2)
 

@@ -16,6 +16,8 @@ The current [backend contract](Cascade-Backend-v1.md), [backend OpenAPI](../../a
 
 The [Relay-style player rooms specification](Cascade-Relay-Rooms-Spec.md) records the approved player flow and delivery order. Its decisions take precedence for player visibility, host departure and on-demand allocation.
 
+The [approved plugin policy](Cascade-Avalon-Plugin-Spec.md#approved-first-release-decisions) governs first-release competition control, required checks and result delivery.
+
 ## Two ways to play the same 2v2
 
 Both examples initially pair A and B against C and D. The four-player rule belongs to these fixtures. Ordinary rooms retain stock start rules.

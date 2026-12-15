@@ -26,7 +26,7 @@ independently developed Rusted Warfare backend.
 defines the approved stock-client flow, scope and delivery checkpoints.
 
 [Hosted room plugins and competition control](Cascade-Avalon-Plugin-Spec.md)
-records the second-phase research and the decisions needed before changing the wire contracts.
+records the second-phase research and approved first-release policy.
 
 [Rusted Warfare hosted rooms, controls and plugins](Cascade-Avalon-Hosted-Rooms-Draft.md)
 follows player-created and competition rooms from allocation to lobby return.
