@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.10.0
+  version: 1.11.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -28,7 +28,16 @@ info:
     mod file endpoints for client-side mod assembly (RW-Mod-Injector);
     additive only, no existing endpoint, field, or response semantics
     changed. See the contract document Changelog
-    (docs/dev/Cascade/Cascade-Backend-v1.md).
+    (docs/dev/Cascade/Cascade-Backend-v1.md). v1.11 (2026-12-16): planned
+    competition hosting additions for the approved first-release policy —
+    the hosted reservation request gains an optional competition block
+    (fixture identity, frozen roster revision, bound check policy version)
+    reserved for reservations created through the Cascade competition
+    control surface, and three planned endpoints cover grant-bound typed
+    operations, operation receipts and service presence renewal. All
+    `x-planned` items register contract-first and are unmarked as the
+    Avalon/Cascade runtimes land; ordinary (player-created) reservation
+    behavior is unchanged.
 servers:
   - url: https://backend.example.invalid/v1
 # No universal security requirement applies: whether the backend serves TLS
@@ -449,6 +458,60 @@ paths:
               properties:
                 creatorId: { type: string, minLength: 1, maxLength: 128 }
                 requestId: { type: string, minLength: 1, maxLength: 128 }
+                hostKind:
+                  type: string
+                  enum: [player, service]
+                  default: player
+                  description: >-
+                    v1.11 planned. `service` marks a competition reservation:
+                    creatorId is the authenticated competition service
+                    principal, the host grant lives with the service (no
+                    player seat is occupied by the host), and the frozen
+                    fixture roster is authoritative for admission. Ordinary
+                    player reservations omit this field and behave exactly as
+                    in v1.10.
+                competition:
+                  x-planned: true
+                  type: object
+                  description: >-
+                    v1.11 planned, only valid with hostKind=service. Freezes
+                    the fixture, roster revision and bound check-policy
+                    version onto the room at reservation, before the engine
+                    process launches.
+                  required: [fixtureId, rosterRevision, policyVersion, participants]
+                  properties:
+                    fixtureId: { type: string, minLength: 1, maxLength: 128 }
+                    rosterRevision: { type: integer, minimum: 1 }
+                    policyVersion:
+                      type: string
+                      description: >-
+                        Negotiated policy version binding the enabled
+                        providers, checks and observers for this room; fixed
+                        at reservation for the room lifetime.
+                    maxPlayers: { type: integer, minimum: 1 }
+                    participants:
+                      type: array
+                      minItems: 1
+                      description: >-
+                        Scoped roster entries from the fixture draw. No
+                        credentials or invitation codes cross this boundary;
+                        Cascade matches verified identities against these
+                        references at join.
+                      items:
+                        type: object
+                        required: [participantRef, name, team]
+                        properties:
+                          participantRef: { type: string, minLength: 1, maxLength: 128 }
+                          name: { type: string }
+                          accountRef:
+                            type: ["string", "null"]
+                            description: >-
+                              Optional stable account identifier when the
+                              fixture knows it; join matching prefers this
+                              over display names.
+                          team: { type: integer }
+                          seat: { type: ["integer", "null"] }
+                          bot: { type: boolean, default: false }
       responses:
         "202": { $ref: "#/components/responses/HostedReservation" }
         "400": { $ref: "#/components/responses/BackendError" }
@@ -488,6 +551,106 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/HostedReservation" }
         "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/operations:
+    x-planned: true
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+    post:
+      operationId: submitHostedRoomOperation
+      summary: >-
+        Planned v1.11. Submit one grant-bound typed room operation for the
+        middleware pipeline (proposal, bound checks, one engine transition,
+        confirmed revision, observations). Forwards Cascade competition
+        control and panel-originated operations alike.
+      description: >-
+        The request binds host grant (grantVersion), room generation, unique
+        operation id and expected revision. Accepting the request is not yet
+        the outcome: the operation receipt (see the GET form of this path)
+        reaches a terminal status asynchronously. Stale proposals are
+        rejected without side effects: a generation mismatch, a revoked or
+        superseded grantVersion, or an expectedRevision below the current
+        room revision yields 409 CONFLICT; reuse of an operation id with
+        different args yields 409 CONFLICT with reason
+        operation_id_conflict, while a byte-identical retry of the same
+        operation id returns the existing receipt (idempotent). When a
+        required competition check has no verdict, the receipt ends
+        `waiting` with per-verdict accounting (allow, deny with reason,
+        timeout, unavailable) and the room stays in its editable pre-start
+        state; the next revision-bound operation starts fresh.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomOperationRequest"
+      responses:
+        "202":
+          description: Accepted for processing; outcome arrives on the receipt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomOperationReceipt"
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/operations/{operationId}:
+    x-planned: true
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+      - name: operationId
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    get:
+      operationId: getHostedRoomOperationReceipt
+      summary: >-
+        Planned v1.11. Read one operation receipt — the resolution path for
+        uncertain control outcomes (timeout, connection reset, or worker
+        crash after the engine call but before the response).
+      responses:
+        "200":
+          description: The receipt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomOperationReceipt"
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/renew:
+    x-planned: true
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+    post:
+      operationId: renewHostedRoomPresence
+      summary: >-
+        Planned v1.11. Scoped service-presence renewal for a competition
+        room. Renewal alone can never move the room state; losing the
+        presence lease closes the room and releases slots without emitting
+        match.settled if no match started.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grantVersion]
+              properties:
+                grantVersion: { type: integer, minimum: 1 }
+                leaseSeconds: { type: integer, minimum: 1, maximum: 3600 }
+      responses:
+        "200":
+          description: Lease renewed; returns the effective expiry.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [renewsUntil]
+                properties:
+                  renewsUntil: { type: string, format: date-time }
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
@@ -550,6 +713,102 @@ components:
             gameAddress: { type: string }
             controlUrl: { type: string, format: uri }
             createdAt: { type: string, format: date-time }
+        hostKind:
+          type: string
+          enum: [player, service]
+          description: >-
+            v1.11 planned. Echo of the reservation kind; `service` rooms
+            carry a service-held host grant. Absent means player.
+        generation:
+          type: string
+          description: >-
+            v1.11 planned. Room generation identity bound at reservation;
+            room reuse after reclamation gets a new generation, so a stale
+            operation or verdict can never address the newer room.
+        revision:
+          type: integer
+          description: >-
+            v1.11 planned. Current room revision; confirmed room mutations
+            increment it monotonically for this generation.
+        grantVersion:
+          type: integer
+          description: >-
+            v1.11 planned. Current host-grant version; grant rotation
+            invalidates operations bound to older versions.
+        expiresAt:
+          type: string
+          format: date-time
+          description: >-
+            v1.11 planned. Service-presence deadline for competition rooms
+            (extended only by the renew endpoint); ordinary reservations omit
+            it and keep creator-presence semantics.
+    RoomOperationRequest:
+      type: object
+      description: v1.11 planned. One grant-bound typed room operation.
+      required: [operationId, generation, grantVersion, expectedRevision, type]
+      properties:
+        operationId:
+          type: string
+          description: >-
+            Unique per room (with generation); retries reuse it byte-
+            identically to get the existing receipt. Reuse with different
+            args conflicts.
+        generation: { type: string }
+        grantVersion: { type: integer, minimum: 1 }
+        expectedRevision:
+          type: integer
+          minimum: 0
+          description: >-
+            Room revision the proposal was constructed from. A check verdict
+            must target this revision; a lower value is stale and cancels the
+            attempt (zero engine calls, zero confirmed observations).
+        type:
+          type: string
+          description: Typed operation name (start, setTeams, seatChange, settings, addAi, removeAi, close, ...).
+        args:
+          type: object
+          additionalProperties: true
+          description: Typed arguments validated by the host before middleware consultation.
+    RoomOperationReceipt:
+      type: object
+      description: v1.11 planned. Authoritative outcome record for one operation.
+      required: [operationId, status, createdAt]
+      properties:
+        operationId: { type: string }
+        generation: { type: string }
+        status:
+          type: string
+          enum: [pending, applied, denied, waiting, canceled, conflict]
+          description: >-
+            applied: committed with a new revision. denied: an explicit check
+            denial (reason included). waiting: a required check has no
+            verdict yet — the room remains editable pre-start and the
+            competition service may retry after reconciling. canceled: stale
+            verdict discarded before commit. conflict: grant/revision/
+            operation-id binding rejected.
+        reason:
+          type: string
+          description: Sanitized refusal/conflict reason for display and logs.
+        newRevision:
+          type: integer
+          description: Present when applied.
+        matchId:
+          type: string
+          description: For a start transition, the allocated match identity (present once allocated, including when the engine outcome is uncertain).
+        verdicts:
+          type: array
+          description: Per-check accounting; timeouts, unavailable plugins and explicit denials are counted separately.
+          items:
+            type: object
+            required: [check, result]
+            properties:
+              check: { type: string, description: "<pluginId>:<event>@<version> of the consulted check" }
+              result:
+                type: string
+                enum: [allow, deny, timeout, unavailable, stale]
+              reason: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     RoomSummary:
       type: object
       required:
