@@ -35,9 +35,8 @@ info:
     for a bound competition policy, ordinary rooms and legacy registrations
     keep fail-open behavior) and match.settled (deliver-tier settlement with
     the match identity, participants frozen at start and an explicit
-    outcome). Both paths carry `x-planned: true` until the Avalon runtime
-    lands; the planned marker is removed per event as the implementation
-    ships. Per the approved first-release policy
+    outcome). Both paths landed with the Avalon runtime on 2026-12-16.
+    Per the approved first-release policy
     (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md), roster and team plans
     reach a competition room through the Cascade competition control
     surface, not a plugin callback, so v1.4.0 adds no provider callback.
@@ -467,14 +466,13 @@ paths:
           description: Dropped and counted (observe tier, no retry).
 
   /events/room.operation.check:
-    x-planned: true
     post:
       operationId: eventRoomOperationCheck
-      summary: Planned versioned operation check (dual mode; required checks fail closed only under a bound competition policy)
+      summary: Versioned operation check (dual mode; required checks fail closed only under a bound competition policy)
       description: >-
-        Planned in the approved first-release plugin policy
-        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); `x-planned` is
-        removed when the Avalon hub emits this event. Consulted by Avalon
+        Registered per the approved first-release plugin policy
+        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); the Avalon hub
+        emits this event since 2026-12-16. Consulted by Avalon
         while running one hosted-room operation (native panel, competition
         control, or permitted self-service — all share this middleware)
         against the typed proposal before commit. The request carries the
@@ -522,14 +520,13 @@ paths:
             a required competition check leaves the room waiting (counted as
             verdict_missing in the operation receipt).
   /events/match.settled:
-    x-planned: true
     post:
       operationId: eventMatchSettled
-      summary: Planned confirmed match settlement (tier deliver)
+      summary: Confirmed match settlement (tier deliver)
       description: >-
-        Planned in the approved first-release plugin policy
-        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); `x-planned` is
-        removed when the Avalon hub emits this event. Emitted once per
+        Registered per the approved first-release plugin policy
+        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); the Avalon hub
+        emits this event since 2026-12-16. Emitted once per
         terminal outcome of a hosted-room match (win, draw, abandonment or
         unknown), including matches whose room closes while a recipient is
         offline. Delivery is at-least-once with the same bounded retry
