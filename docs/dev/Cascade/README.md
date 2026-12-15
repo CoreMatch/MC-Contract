@@ -25,6 +25,9 @@ independently developed Rusted Warfare backend.
 [Relay-style player rooms specification](Cascade-Relay-Rooms-Spec.md)
 defines the approved stock-client flow, scope and delivery checkpoints.
 
+[Hosted room plugins and competition control](Cascade-Avalon-Plugin-Spec.md)
+records the second-phase research and the decisions needed before changing the wire contracts.
+
 [Rusted Warfare hosted rooms, controls and plugins](Cascade-Avalon-Hosted-Rooms-Draft.md)
 follows player-created and competition rooms from allocation to lobby return.
 See the [host policy](Cascade-Avalon-Hosted-Rooms-Draft.md#host-policy),

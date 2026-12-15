@@ -1,0 +1,65 @@
+# Hosted room plugins and competition control
+
+**Status** — Research draft for the second delivery phase of [Relay-style player rooms](Cascade-Relay-Rooms-Spec.md#confirmed-delivery-scope). The owner decisions below are pending. The [Cascade plugin contract](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon plugin contract](../../api/openapi/avalon-plugin-v1.yaml) define the current wire behavior. This document builds on the [hosted rooms design](Cascade-Avalon-Hosted-Rooms-Draft.md#plugin-interfaces).
+
+## Current contracts and implementation
+
+| Area | Verified baseline | Implication |
+| --- | --- | --- |
+| Cascade callbacks | `cascade-plugin/v1` 1.1.0 has manifest negotiation, signed requests and replies, player commands, and routing callbacks. `player.route` evaluates an existing assignment. | A routing subscription conveys neither a full fixture roster nor authority to control a room. |
+| Avalon callbacks | `avalon-plugin/v1` 1.3.0 already has `room.create`, `player.join`, `game.start` and `game.over`. `game.start` has a pre-start verdict and a post-start observation. Authorized v1 veto callbacks fail open on timeout or malformed replies. | Preserve the current interpretation of both start modes. An optional new policy can require an affirmative decision for a specifically configured competition rule. |
+| Hosted room coverage | The managed panel Start path already calls `AdmitGameStart`. The current local launcher creates an isolated data directory, stages game assets and server settings, then deletes the directory on exit. It does not stage `data/Plugins.json`. A process-local Avalon outbox would also be removed with that directory. | Configure the scope of hosted policies explicitly. A result that needs to survive room reclamation must be handed to storage owned by a longer-lived service. |
+| Existing result payload | Avalon `game.over` can carry `result: null`. Outcomes and statistics use names. The signed delivery queue retries retained events, and its configured age and capacity can limit recovery. | A scoring consumer needs a match identity, participant identities fixed at start, a terminal outcome and a way to reconcile uncertain results. |
+| Existing Arena integration | The [Arena assignment endpoint](../../api/openapi/matchcorearena-business.yaml) deliberately omits membership lists. The same contract defines revisioned room control for BedWars, with separate requests to start and confirmation that a game actually started. | The BedWars design provides a local precedent. Confirm the source of a versioned Rusted Warfare roster before using Arena as a competition authority. |
+
+Implementation references at review time include Avalon `internal/hosted/local.go::LocalConfig.launch`, `internal/hosted/local.go::LocalConfig.prepare`, `internal/net/gameserver/hosted.go::GameVersionServer.handleHostedPanel`, `internal/plugin/config.go::PluginsFile` and `internal/plugin/hub.go::Hub.EmitGameOver`, and Cascade `internal/proxy/mcaroute.go::session.maybeRouteToMatch`.
+
+## Research findings
+
+- Paper exposes a read-only monitoring stage. Velocity supports ordered listeners, asynchronous completion and explicit event results. Both inform a design with a bounded verdict before the server changes state and observations from confirmed state afterward. Reusing the existing v1 veto stage preserves the ordering and failure semantics that current plugins rely on. [Paper listeners](https://docs.papermc.io/paper/dev/event-listeners/) · [Velocity events](https://docs.papermc.io/velocity/dev/event-api/)
+- CloudEvents identifies a delivery with producer identity plus event ID. Stripe documents duplicate deliveries, bounded retry and recovery through a read API. Use a stable event ID for delivery deduplication and a separate match ID to apply a scored outcome once. These are design references for the existing signed HTTP envelope. [CloudEvents 1.0.2](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#id) · [Stripe webhook delivery](https://docs.stripe.com/webhooks#event-delivery-behaviors) · [Stripe duplicate events](https://docs.stripe.com/webhooks#handle-duplicate-events)
+
+## Proposed contract boundaries
+
+| Participant | Responsibility |
+| --- | --- |
+| Competition authority | Own a fixture ID and revisioned roster with stable participant references. An explicitly authorized service can reserve a competition room and submit room operations for that reservation without occupying a player seat. |
+| Cascade | Authenticate the control caller, enforce its reservation scope, route authorized players and return them to the lobby. Keep control operations and plugin callback registration independently authorized. |
+| Avalon | Own the room generation, confirmed participants and room revision. Evaluate the assigned policy, serialize edits and Start, and produce the terminal result. Bind enabled providers, checks and observers to one negotiated policy version at reservation time. |
+| Avalon Helper | Apply ordered engine edits and report effective seats, teams, game state and outcome. Avalon confirms an operation only after it observes the resulting state. |
+| Plugin | A provider supplies a typed value such as a roster or team plan. A check returns a verdict for a specific proposal and revision. An observer consumes a confirmed fact. Registration advertises capability and version. Operator grants determine which capability is usable. |
+
+### Control and decisions
+
+- A creation retry uses the same fixture identity and request ID. Resolve an uncertain response by reading the reservation or operation receipt. A subsequent operation binds the room generation, active grant, operation ID, expected revision and typed arguments. Reusing an operation ID with different arguments returns a conflict. Authorize separately for creation, control and renewal.
+- Native player controls and competition service controls feed the same operations and enforce their respective room grants. A verdict identifies the checked revision. If the roster, grant or relevant engine state changes before commit, discard the verdict and require a fresh operation. A successful confirmation advances the revision and emits one observation.
+- Use one bounded deadline across the decision. Distinguish explicit denial, timeouts and unavailable inputs in receipts and metrics. The decision below determines whether a newly designated competition check can block Start on absence. Existing v1 plugins retain their current behavior.
+- Provide one developer SDK surface, with separate Cascade and Avalon protocol adapters. The draft proposes an initial Go reference SDK with language-neutral OpenAPI schemas, signed request and acknowledgement fixtures, a read-only callback context, deadlined handlers and result deduplication helpers. The control client belongs to a separate SDK package and uses its own authorizations.
+
+### Settlement and replay
+
+- Freeze match ID, room generation, fixture ID where applicable, confirmed participants and teams at start. A result carries the match identity, terminal reason and outcome. Represent a win, draw, abandonment and unknown outcome explicitly. Keep an unknown outcome out of automatic scoring until it is reconciled. Restrict payloads to scoped participant references and omit credentials and invitation codes.
+- Decide the durable boundary before enabling competition scoring. Store recoverable results outside the room's temporary directory. Persist before returning a successful storage receipt to the room. Preserve one event ID across retries and use match ID for scoring idempotency. A duplicate report cannot change a final outcome. Corrections, if required, need a separately authorized revision with an audit trail.
+- Result delivery must run independently from lobby return and instance cleanup. Retention expiry, manual recovery, store outages and any accepted loss are visible in status and logs. The chosen delivery policy determines whether a competition-result read API is part of the first release.
+
+## Acceptance cases
+
+| Scenario | Required evidence |
+| --- | --- |
+| Legacy plugin in a room with the new middleware | Existing signed v1 callbacks still accept their negotiated payloads. A legacy plugin is consulted once per attempt. |
+| Competition creation and first start | Repeated fixture requests reserve one generation. No player seat is granted to the service. An authorized service can apply a team plan and start with confirmed seats. A guest or observer cannot do either. |
+| Start check races a roster change | While a check is pending, a seated player leaves. The stale approval produces zero Start calls and zero confirmed-start observations. |
+| Timeouts and retries | Exercise a denied verdict, an unavailable check and an uncertain control reply. Record distinct outcomes and show that retry cannot commit an operation twice. |
+| Room closes while its scoring recipient is offline | Reclaim the room. Verify the selected retention and recovery policy after both room and manager restart. Replay the same stored result twice and record one scoring effect. |
+| Result identity and corrections | Two players may share a display name. Scoring still uses participant references fixed at start. An unknown outcome does not award a win. A stale report cannot affect another room generation. |
+
+## Owner decisions required
+
+| Decision | Suggested first release | Alternative |
+| --- | --- | --- |
+| Competition authority and roster | Have the competition service submit a versioned roster with the fixture. Use a local 2v2 fixture in development. Add an Arena adapter after an authoritative RW roster source is identified. | Require Arena to supply the authoritative fixture roster before delivering competition support. |
+| Service control transport | Ship authenticated push with creation, operations and receipt lookup. Add server polling when a consumer needs it. | Ship both authenticated push and polling in the first release, sharing operation IDs and receipts. |
+| Missing competition verdict | Keep v1 and ordinary rooms fail-open. An explicitly required competition check must affirm Start. On timeout, keep that room waiting and tell the service why. | Keep all checks fail-open, including competition checks. |
+| Settlement durability | Store competition results outside ephemeral room directories, preserve unacknowledged records for reconciliation and expose lookup or replay by match ID. Keep ordinary plugin notifications on their existing bounded queue. | Use a bounded result queue for all room types. Expose expiry and drops and accept that an offline consumer can miss a result. |
+
+Once these decisions are recorded, specify the additive wire changes in OpenAPI and agree on acceptance fixtures before updating the runtime or publishing the SDK.
