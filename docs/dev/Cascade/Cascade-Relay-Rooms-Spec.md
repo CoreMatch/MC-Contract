@@ -31,6 +31,12 @@ Reserve prompt actions so they cannot collide with room codes. Match action name
 
 For a local launch, give each Avalon process its own data root and backend ID. Configure `port: 0`, `cascadeGameBindIP: "127.0.0.1"` and `cascadeControlAddr: "127.0.0.1:0"` to let the OS assign both private ports. With `cascadeReportEndpoints: true`, Avalon atomically writes `data/CascadeEndpoints.json` with `backendId`, `gameAddress` and `controlAddress` after binding both TCP listeners. The addresses include their assigned ports. The launcher verifies the backend ID and both loopback addresses, then checks `/v1/health` and the exact room snapshot before routing traffic. The file describes bound listeners. Readiness still comes from the control plane.
 
+### Remote host projection
+
+Helper accepts `conn.remoteHost` as an additive v4 operation. The request uses the existing `room`, `conn` and `gen` fields and requires a Boolean `host` field. It replaces the projected host flag on that connection. A missing or unknown connection fails. `true` enables the native remote host panel and host marker. `false` clears both. Neither value grants administrator rights or authorizes a game operation. Connections that have never received this operation retain the existing display behavior.
+
+For hosted rooms Avalon sends `host: false` before forwarding registration, then sends `host: true` only for the confirmed creator's connection. Avalon independently checks the authenticated actor and active room grant when it handles a panel action. When a Helper rejects the operation, Avalon fails the hosted path. A legacy Helper remains compatible with rooms that use its existing display behavior.
+
 ## Delivery and acceptance
 
 | Checkpoint | Acceptance |
