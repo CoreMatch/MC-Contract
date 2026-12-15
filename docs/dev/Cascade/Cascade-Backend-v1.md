@@ -130,9 +130,10 @@ backends.
 
 ### Cascade-managed lobby dialog
 
-Operators can enable `lobby_room_chooser` on Cascade with `require_chat_sign_in`
-when the default backend serves as a lobby and delegates native input dialogs
-to Cascade. This opt-in applies to uncoded connections on the main listener.
+`lobby_room_chooser` defaults to `true` and takes effect when
+`require_chat_sign_in` is enabled. On uncoded connections to the main listener,
+Cascade handles native input dialogs for the default lobby backend. Set
+`lobby_room_chooser: false` when the default backend owns its own dialogs.
 On these connections, Cascade owns packets 117 and 118 and issues a distinct
 prompt ID for each login or room selection step. Replies must echo the current
 prompt ID. Room selection starts after sign-in or successful session restoration.
