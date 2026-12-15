@@ -27,6 +27,10 @@ Reserve prompt actions so they cannot collide with room codes. Match action name
 5. The creator is the only human host. A confirmed host departure closes the room and revokes the grant. Close once if host departure races with normal settlement. Stop the simulation if necessary and classify an unfinished match as abandoned.
 6. Withdraw the room and its invitation before returning players. Stop both Avalon and Helper, release temporary resources after process exit, and reconcile incomplete cleanup after interruption before advertising affected capacity. Capture any terminal result before reset. Pending or retried result delivery is tied to the completed match and cannot mutate the next room.
 
+### On-demand endpoint discovery
+
+For a local launch, give each Avalon process its own data root and backend ID. Configure `port: 0`, `cascadeGameBindIP: "127.0.0.1"` and `cascadeControlAddr: "127.0.0.1:0"` to let the OS assign both private ports. With `cascadeReportEndpoints: true`, Avalon atomically writes `data/CascadeEndpoints.json` with `backendId`, `gameAddress` and `controlAddress` after binding both TCP listeners. The addresses include their assigned ports. The launcher verifies the backend ID and both loopback addresses, then checks `/v1/health` and the exact room snapshot before routing traffic. The file describes bound listeners. Readiness still comes from the control plane.
+
 ## Delivery and acceptance
 
 | Checkpoint | Acceptance |
