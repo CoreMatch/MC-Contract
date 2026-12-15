@@ -1,0 +1,84 @@
+{
+  "eventId": "evt_01JZQ9K7W3T5V8XN2B4CFGHJP2",
+  "event": "match.settled",
+  "eventVersion": 1,
+  "occurredAt": "2026-12-16T09:42:10Z",
+  "server": {
+    "serverId": "r1-lnb",
+    "serverName": "HA Relay 1",
+    "coreVersion": "1.14.0"
+  },
+  "room": {
+    "kind": "competition",
+    "code": "K7QX2M",
+    "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+    "revision": 15
+  },
+  "match": {
+    "matchId": "m_01JZQ9K7W3T5V8XN2B4CFGHJP3",
+    "fixtureId": "fx_autumn_cup_r16_m03",
+    "rosterRevision": 2,
+    "outcome": "win",
+    "terminalReason": "completed",
+    "winnerParticipantRefs": [
+      "ha:10001",
+      "ha:10042"
+    ],
+    "participants": [
+      {
+        "participantRef": "ha:10001",
+        "name": "-lnb-",
+        "team": 0,
+        "seat": 0,
+        "bot": false
+      },
+      {
+        "participantRef": "ha:10042",
+        "name": "Mirror",
+        "team": 0,
+        "seat": 1,
+        "bot": false
+      },
+      {
+        "participantRef": "ha:10107",
+        "name": "Kestrel",
+        "team": 1,
+        "seat": 0,
+        "bot": false
+      },
+      {
+        "participantRef": "bot:ai-kira",
+        "name": "AI Kira",
+        "team": 1,
+        "seat": 1,
+        "bot": true
+      }
+    ],
+    "startedAt": "2026-12-16T09:05:00Z",
+    "endedAt": "2026-12-16T09:42:03Z",
+    "mapName": "mp_drought",
+    "durationSec": 2223,
+    "stats": {
+      "ha:10001": {
+        "kills": 18,
+        "deaths": 7,
+        "objectives": 3
+      },
+      "ha:10042": {
+        "kills": 11,
+        "deaths": 9,
+        "objectives": 5
+      },
+      "ha:10107": {
+        "kills": 14,
+        "deaths": 12,
+        "objectives": 1
+      },
+      "bot:ai-kira": {
+        "kills": 8,
+        "deaths": 15,
+        "objectives": 2
+      }
+    }
+  }
+}

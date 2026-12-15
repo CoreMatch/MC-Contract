@@ -1,0 +1,54 @@
+{
+  "eventId": "evt_01JZQ9K7W3T5V8XN2B4CFGHJP1",
+  "event": "room.operation.check",
+  "eventVersion": 1,
+  "occurredAt": "2026-12-16T09:00:00Z",
+  "server": {
+    "serverId": "r1-lnb",
+    "serverName": "HA Relay 1",
+    "coreVersion": "1.14.0"
+  },
+  "room": {
+    "kind": "competition",
+    "code": "K7QX2M",
+    "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+    "revision": 14
+  },
+  "operation": {
+    "operationId": "op_01HZXA3Q7WE0start0001",
+    "type": "start",
+    "actor": {
+      "kind": "service"
+    },
+    "proposal": {
+      "map": "mp_drought",
+      "slots": 4
+    },
+    "fixture": {
+      "fixtureId": "fx_autumn_cup_r16_m03",
+      "rosterRevision": 2,
+      "participants": [
+        {
+          "participantRef": "ha:10001",
+          "team": 0,
+          "seat": 0
+        },
+        {
+          "participantRef": "ha:10042",
+          "team": 0,
+          "seat": 1
+        },
+        {
+          "participantRef": "ha:10107",
+          "team": 1,
+          "seat": 0
+        },
+        {
+          "participantRef": "bot:ai-kira",
+          "team": 1,
+          "seat": 1
+        }
+      ]
+    }
+  }
+}

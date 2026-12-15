@@ -1,0 +1,15 @@
+{
+  "operationId": "op_01HZXA4R8WF1start0002",
+  "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+  "status": "denied",
+  "reason": "team 1 roster entry does not match the frozen draw",
+  "verdicts": [
+    {
+      "check": "lineup-fixture:room.operation.check@1",
+      "result": "deny",
+      "reason": "team 1 roster entry does not match the frozen draw"
+    }
+  ],
+  "createdAt": "2026-12-16T09:10:00Z",
+  "updatedAt": "2026-12-16T09:10:01Z"
+}

@@ -1,0 +1,34 @@
+{
+  "reservationId": "res_01HZXA2P7QMN3XK9TJYVWZB4CD",
+  "state": "ready",
+  "fixtureId": "fx_autumn_cup_r16_m03",
+  "rosterRevision": 2,
+  "policyVersion": "autumn-cup-policy-v3",
+  "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+  "revision": 0,
+  "grantVersion": 1,
+  "roomCode": "K7QX2M",
+  "expiresAt": "2026-12-16T09:15:00Z",
+  "participants": [
+    {
+      "participantRef": "ha:10001",
+      "team": 0,
+      "joined": true
+    },
+    {
+      "participantRef": "ha:10042",
+      "team": 0,
+      "joined": true
+    },
+    {
+      "participantRef": "ha:10107",
+      "team": 1,
+      "joined": true
+    },
+    {
+      "participantRef": "bot:ai-kira",
+      "team": 1,
+      "joined": true
+    }
+  ]
+}

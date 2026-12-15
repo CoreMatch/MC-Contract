@@ -1,0 +1,33 @@
+{
+  "requestId": "fx_autumn_cup_r16_m03@2",
+  "fixtureId": "fx_autumn_cup_r16_m03",
+  "rosterRevision": 2,
+  "policyVersion": "autumn-cup-policy-v3",
+  "maxPlayers": 4,
+  "participants": [
+    {
+      "participantRef": "ha:10001",
+      "name": "-lnb-",
+      "accountRef": "10001",
+      "team": 0
+    },
+    {
+      "participantRef": "ha:10042",
+      "name": "Mirror",
+      "accountRef": "10042",
+      "team": 0
+    },
+    {
+      "participantRef": "ha:10107",
+      "name": "Kestrel",
+      "accountRef": "10107",
+      "team": 1
+    },
+    {
+      "participantRef": "bot:ai-kira",
+      "name": "AI Kira",
+      "team": 1,
+      "bot": true
+    }
+  ]
+}

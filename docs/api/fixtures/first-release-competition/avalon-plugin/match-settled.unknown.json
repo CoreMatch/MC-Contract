@@ -1,0 +1,44 @@
+{
+  "eventId": "evt_01JZQ9K7W3T5V8XN2B4CFGHJP4",
+  "event": "match.settled",
+  "eventVersion": 1,
+  "occurredAt": "2026-12-16T10:12:44Z",
+  "server": {
+    "serverId": "r1-lnb",
+    "serverName": "HA Relay 1",
+    "coreVersion": "1.14.0"
+  },
+  "room": {
+    "kind": "competition",
+    "code": "K7QX2M",
+    "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+    "revision": 17
+  },
+  "match": {
+    "matchId": "m_01JZQ9K7W3T5V8XN2B4CFGHJP5",
+    "fixtureId": "fx_autumn_cup_r16_m07",
+    "rosterRevision": 1,
+    "outcome": "unknown",
+    "terminalReason": "forced_end",
+    "winnerParticipantRefs": [],
+    "participants": [
+      {
+        "participantRef": "ha:10001",
+        "name": "-lnb-",
+        "team": 0,
+        "seat": 0,
+        "bot": false
+      },
+      {
+        "participantRef": "ha:10107",
+        "name": "Kestrel",
+        "team": 1,
+        "seat": 0,
+        "bot": false
+      }
+    ],
+    "startedAt": "2026-12-16T10:01:00Z",
+    "endedAt": "2026-12-16T10:12:40Z",
+    "mapName": "mp_crossroads"
+  }
+}

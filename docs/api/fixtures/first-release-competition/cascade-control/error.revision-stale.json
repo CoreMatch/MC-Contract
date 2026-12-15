@@ -1,0 +1,8 @@
+{
+  "success": false,
+  "code": "cascade_competition_revision_stale",
+  "message": "expected revision 13 is below current room revision 14",
+  "meta": {
+    "request_id": "9f2c41d0e5b64a7c8e1f0d3a5b7c9e11"
+  }
+}

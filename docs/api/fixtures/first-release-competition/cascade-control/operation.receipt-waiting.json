@@ -1,0 +1,19 @@
+{
+  "operationId": "op_01HZXA3Q7WE0start0001",
+  "generation": "gen_01JZQ9K7W3T5V8XN2B4CFGHJKM",
+  "status": "waiting",
+  "reason": "required check lineup-fixture has no verdict (timeout)",
+  "matchId": "m_01JZQ9K7W3T5V8XN2B4CFGHJP6",
+  "verdicts": [
+    {
+      "check": "lineup-fixture:room.operation.check@1",
+      "result": "timeout"
+    },
+    {
+      "check": "team-balance:room.operation.check@1",
+      "result": "allow"
+    }
+  ],
+  "createdAt": "2026-12-16T09:00:00Z",
+  "updatedAt": "2026-12-16T09:00:04Z"
+}
