@@ -87,14 +87,14 @@ if [[ "${1:-}" == "--self-test" ]]; then
 	SCRIPT_NAME="$(basename "$0")"
 	FIX_ENV=(CASCADE_REPO_DIR="$CASCADE_DIR")
 
-	echo "self-test[1/2]: clean fixture must pass"
+	echo "self-test[1/4]: clean fixture must pass"
 	if ! env "${FIX_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/clean.log" 2>&1; then
 		cat "$FIX/clean.log" >&2
 		echo "SELF-TEST FAILED: clean fixture reported drift" >&2
 		exit 1
 	fi
 
-	echo "self-test[2/2]: renaming /events/player.route must fail"
+	echo "self-test[2/4]: renaming /events/player.route must fail"
 	sed -i 's#^  /events/player.route:#  /events/player.route-renamed:#' "$FIX/docs/api/openapi/cascade-plugin-v1.yaml"
 	grep -q "player.route-renamed" "$FIX/docs/api/openapi/cascade-plugin-v1.yaml" || {
 		echo "SELF-TEST FAILED: could not inject the mutation" >&2
@@ -110,8 +110,64 @@ if [[ "${1:-}" == "--self-test" ]]; then
 		echo "SELF-TEST FAILED: drift report does not name the missing event" >&2
 		exit 1
 	}
+	sed -i 's#^  /events/player.route-renamed:#  /events/player.route:#' "$FIX/docs/api/openapi/cascade-plugin-v1.yaml"
 
-	echo "self-test passed: clean fixture green, mutated fixture red."
+	# The x-planned exemption must be proven both ways: a contract-only event
+	# marked planned stays green, and the very same event loses red the moment
+	# the marker is absent (no silent-skip hole).
+	echo "self-test[3/4]: a contract-only event marked x-planned must pass"
+	python3 - "$FIX/docs/api/openapi/cascade-plugin-v1.yaml" <<'PY'
+import sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    src = f.read()
+block = (
+    "  /events/zplanned-selftest:\n"
+    "    x-planned: true\n"
+    "    post:\n"
+    "      operationId: eventZplannedSelftest\n"
+    "      responses:\n"
+    "        \"200\":\n"
+    "          description: ok\n"
+)
+assert "\ncomponents:" in src, "fixture lacks components anchor"
+with open(path, "w", encoding="utf-8") as f:
+    f.write(src.replace("\ncomponents:", "\n" + block + "components:", 1))
+PY
+	if ! env "${FIX_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/planned.log" 2>&1; then
+		cat "$FIX/planned.log" >&2
+		echo "SELF-TEST FAILED: x-planned fixture reported drift" >&2
+		exit 1
+	fi
+
+	echo "self-test[4/4]: the same event without x-planned must fail"
+	# Drop only that path item's marker.
+	python3 - "$FIX/docs/api/openapi/cascade-plugin-v1.yaml" <<'PY'
+import sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+	src = f.read()
+mutated = src.replace(
+	"  /events/zplanned-selftest:\n    x-planned: true\n",
+	"  /events/zplanned-selftest:\n",
+	1,
+)
+assert mutated != src, "could not remove the injected x-planned marker"
+with open(path, "w", encoding="utf-8") as f:
+	f.write(mutated)
+PY
+	if env "${FIX_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/unplanned.log" 2>&1; then
+		cat "$FIX/unplanned.log" >&2
+		echo "SELF-TEST FAILED: unplanned contract-only event did NOT trigger drift" >&2
+		exit 1
+	fi
+	grep -q "zplanned-selftest" "$FIX/unplanned.log" || {
+		cat "$FIX/unplanned.log" >&2
+		echo "SELF-TEST FAILED: drift report does not name the unplanned event" >&2
+		exit 1
+	}
+
+	echo "self-test passed: clean green, rename red, planned green, unplanned red."
 	exit 0
 fi
 
@@ -129,6 +185,10 @@ fi
 [[ -n "$code_events" ]] || fail "Cascade hub code yielded 0 events — refusing to compare against nothing"
 
 # --- source 2: MC-Contract openapi /events/* paths ---
+# Contract-first planned events carry `x-planned: true` on the path item (or on
+# the operation) and stay out of the comparison until the hub emits them; the
+# marker must then be removed per event (same mechanism as
+# check-business-api-drift.sh). This exclusion is exercised by --self-test.
 if ! contract_events="$(python3 - "$CONTRACT_YAML" <<'PY'
 import sys
 try:
@@ -138,8 +198,19 @@ except ImportError:
 with open(sys.argv[1], encoding="utf-8") as f:
     doc = yaml.safe_load(f)
 paths = (doc or {}).get("paths") or {}
-names = sorted(p.split("/", 2)[2] for p in paths if p.startswith("/events/"))
-print("\n".join(names))
+names = []
+for p, item in paths.items():
+    if not p.startswith("/events/"):
+        continue
+    planned = isinstance(item, dict) and item.get("x-planned") is True
+    if isinstance(item, dict):
+        for op in item.values():
+            if isinstance(op, dict) and op.get("x-planned") is True:
+                planned = True
+    if planned:
+        continue
+    names.append(p.split("/", 2)[2])
+print("\n".join(sorted(names)))
 PY
 )"; then
 	fail "openapi parse failed for $CONTRACT_YAML (python3/PyYAML required)"
