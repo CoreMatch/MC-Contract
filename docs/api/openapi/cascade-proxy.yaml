@@ -28,7 +28,7 @@ info:
     `internal_error` (500). Success response shapes are unchanged. The
     account endpoints exist only when an HRPAuth client is configured; the
     internal endpoints require the `X-Internal-Key` header. v1.4 (2026-12-16):
-    registers the contract-first (`x-planned: true`) competition control
+    registers the competition control
     surface `/api/competition/*` per the approved first-release decisions
     (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md: authorized competition
     service as room host, authenticated push from the service to Cascade).
@@ -36,8 +36,8 @@ info:
     principal with per-principal scope grants (create/control/renew are
     distinct authorities; unconfigured callers are denied by default), and
     these endpoints require the token even though the surrounding management
-    surface is network-gated. The planned markers are removed per endpoint
-    as the Cascade routes land.
+    surface is network-gated. The routes landed in the Cascade runtime on
+    2026-12-16.
 servers:
   - url: /
 paths:
@@ -267,7 +267,6 @@ paths:
         '503':
           description: Backend unavailable; envelope with `cascade_backend_unavailable` (backend error answers forwarded verbatim)
   /api/competition/rooms:
-    x-planned: true
     post:
       summary: Reserve a competition room for a fixture (authorized service caller)
       description: >-
@@ -330,7 +329,6 @@ paths:
         '503':
           description: No manager capacity or backend unavailable; envelope with `cascade_competition_capacity_unavailable` or `cascade_backend_unavailable`.
   /api/competition/rooms/{reservationId}:
-    x-planned: true
     parameters:
       - $ref: '#/components/parameters/CompetitionReservationID'
     get:
@@ -369,7 +367,6 @@ paths:
         '404':
           description: Envelope with `cascade_competition_not_found`.
   /api/competition/rooms/{reservationId}/operations:
-    x-planned: true
     parameters:
       - $ref: '#/components/parameters/CompetitionReservationID'
     post:
@@ -424,7 +421,6 @@ paths:
             `cascade_competition_grant_revoked` or
             `cascade_competition_operation_id_conflict`.
   /api/competition/rooms/{reservationId}/operations/{operationId}:
-    x-planned: true
     parameters:
       - $ref: '#/components/parameters/CompetitionReservationID'
       - in: path
@@ -454,7 +450,6 @@ paths:
         '404':
           description: Unknown reservation or operation; envelope with `cascade_competition_not_found`.
   /api/competition/rooms/{reservationId}/renew:
-    x-planned: true
     parameters:
       - $ref: '#/components/parameters/CompetitionReservationID'
     post:
@@ -612,7 +607,7 @@ components:
       type: http
       scheme: bearer
       description: >-
-        v1.4 planned. Operator-issued token identifying one competition
+        Operator-issued token identifying one competition
         service principal. Each principal carries independent scope grants
         (`create`, `control`, `renew`); scopes are separate authorities, an
         unconfigured caller or missing scope is denied by default
@@ -628,7 +623,7 @@ components:
     CompetitionReservation:
       type: object
       description: >-
-        v1.4 planned. Competition reservation view returned by create and
+        Competition reservation view returned by create and
         read. No player join code or invitation credential is ever included.
       required: [reservationId, state, fixtureId, rosterRevision, policyVersion, generation]
       properties:
@@ -674,7 +669,7 @@ components:
     CompetitionOperationReceipt:
       type: object
       description: >-
-        v1.4 planned. Facade projection of the backend v1.11
+        Facade projection of the backend v1.11
         RoomOperationReceipt; same status vocabulary and verdict accounting.
       required: [operationId, status, createdAt]
       properties:
