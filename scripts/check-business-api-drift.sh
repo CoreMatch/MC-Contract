@@ -237,13 +237,16 @@ normalize_route() {
 
 extract_gin_routes() {
   # $1 = route file; emits "METHOD /path" lines. Captures GET/POST/PUT/DELETE
-  # registrations and resolves router group prefixes
-  # (e.g. auth := r.Group("/authserver")). Group variables that are function
-  # parameters (not assigned via :=) resolve to an empty prefix, which is the
-  # canonical form for alias-registered routes.
+  # registrations and resolves router group prefixes, including nested groups
+  # (e.g. group := engine.Group("/api/competition") followed by
+  # rooms := group.Group("/rooms") resolves to /api/competition/rooms).
+  # Group variables that are function parameters or engines (not assigned via
+  # :=) resolve to an empty prefix, which is the canonical form for
+  # alias-registered routes.
   gawk '
-    match($0, /([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*:=[[:space:]][^=].*\.Group\("([^"]*)"\)/, g) {
-      groups[g[1]] = g[2]
+    match($0, /([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*:=[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)\.Group\("([^"]*)"\)/, g) {
+      parent = (g[2] in groups) ? groups[g[2]] : ""
+      groups[g[1]] = parent g[3]
     }
     match($0, /([A-Za-z_][A-Za-z0-9_]*)\.(GET|POST|PUT|DELETE)\("([^"]*)"/, m) {
       prefix = (m[1] in groups) ? groups[m[1]] : ""
@@ -427,6 +430,11 @@ check_set "WinnerProxy" "$tmpdir/winnerproxy-routes.txt" "$tmpdir/winnerproxy-op
 # The backend control plane (cascade-backend-v1.yaml) is implemented in the
 # Avalon Go server and is checked separately below ("Avalon cascade backend").
 extract_gin_routes "$CASCADE_DIR/internal/api/proxy_http.go" > "$tmpdir/cascade-routes.txt"
+# The competition control surface registers in its own file (2026-12-16);
+# merge both extractions through sort -u before comparing (same pattern as
+# the Cupbearer site router).
+extract_gin_routes "$CASCADE_DIR/internal/api/competition_http.go" > "$tmpdir/cascade-competition-routes.txt"
+sort -u "$tmpdir/cascade-routes.txt" "$tmpdir/cascade-competition-routes.txt" -o "$tmpdir/cascade-routes.txt"
 extract_openapi_routes "$CASCADE_PROXY_YAML" > "$tmpdir/cascade-openapi.txt"
 
 # 2026-11-12：GET /api/plugins 曾在此以 planned 清单豁免（契约先行窗口期，
@@ -489,7 +497,17 @@ extract_mux_routes "$AVALON_DIR/internal/net/gateway/control.go" > "$tmpdir/aval
 [[ -s "$tmpdir/avalon-backend-routes.txt" ]] || fail "Avalon control-plane extraction yielded 0 routes — refusing to compare against nothing"
 extract_openapi_routes "$CASCADE_BACKEND_YAML" > "$tmpdir/avalon-backend-openapi.txt"
 
-check_set "Avalon-cascade-backend" "$tmpdir/avalon-backend-routes.txt" "$tmpdir/avalon-backend-openapi.txt" impl-vs-contract
+# Internal seam exclusion (impl->contract direction only):
+# POST /hosted-rooms/{id}/match/start is the manager->child match-identity
+# handoff inside Avalon's hosted-room runtime (knowledge/0013). It is served
+# by the child gateway on the same mux but is not part of the proxy-facing
+# backend contract surface; callers other than the parent manager must not
+# use it, so it stays unregistered in cascade-backend-v1.yaml by design.
+cat > "$tmpdir/avalon-backend-internal-seams.txt" <<'EOF'
+POST /hosted-rooms/{id}/match/start
+EOF
+
+check_set "Avalon-cascade-backend" "$tmpdir/avalon-backend-routes.txt" "$tmpdir/avalon-backend-openapi.txt" impl-vs-contract "$tmpdir/avalon-backend-internal-seams.txt"
 check_set "Avalon-cascade-backend" "$tmpdir/avalon-backend-routes.txt" "$tmpdir/avalon-backend-openapi.txt" contract-vs-impl
 
 # --- Grail node surface (embedded in Cupbearer) ---
