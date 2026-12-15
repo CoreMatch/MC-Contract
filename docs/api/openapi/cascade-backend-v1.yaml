@@ -28,16 +28,16 @@ info:
     mod file endpoints for client-side mod assembly (RW-Mod-Injector);
     additive only, no existing endpoint, field, or response semantics
     changed. See the contract document Changelog
-    (docs/dev/Cascade/Cascade-Backend-v1.md). v1.11 (2026-12-16): planned
+    (docs/dev/Cascade/Cascade-Backend-v1.md). v1.11 (2026-12-16):
     competition hosting additions for the approved first-release policy —
     the hosted reservation request gains an optional competition block
     (fixture identity, frozen roster revision, bound check policy version)
     reserved for reservations created through the Cascade competition
-    control surface, and three planned endpoints cover grant-bound typed
-    operations, operation receipts and service presence renewal. All
-    `x-planned` items register contract-first and are unmarked as the
-    Avalon/Cascade runtimes land; ordinary (player-created) reservation
-    behavior is unchanged.
+    control surface, and three endpoints cover grant-bound typed
+    operations, operation receipts and service presence renewal. The
+    v1.11 surfaces landed in the Avalon and Cascade runtimes on
+    2026-12-16; ordinary (player-created) reservation behavior is
+    unchanged.
 servers:
   - url: https://backend.example.invalid/v1
 # No universal security requirement applies: whether the backend serves TLS
@@ -463,7 +463,7 @@ paths:
                   enum: [player, service]
                   default: player
                   description: >-
-                    v1.11 planned. `service` marks a competition reservation:
+                    v1.11. `service` marks a competition reservation:
                     creatorId is the authenticated competition service
                     principal, the host grant lives with the service (no
                     player seat is occupied by the host), and the frozen
@@ -471,10 +471,9 @@ paths:
                     player reservations omit this field and behave exactly as
                     in v1.10.
                 competition:
-                  x-planned: true
                   type: object
                   description: >-
-                    v1.11 planned, only valid with hostKind=service. Freezes
+                    v1.11, only valid with hostKind=service. Freezes
                     the fixture, roster revision and bound check-policy
                     version onto the room at reservation, before the engine
                     process launches.
@@ -555,13 +554,12 @@ paths:
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
   /hosted-rooms/{id}/operations:
-    x-planned: true
     parameters:
       - $ref: "#/components/parameters/HostedReservationID"
     post:
       operationId: submitHostedRoomOperation
       summary: >-
-        Planned v1.11. Submit one grant-bound typed room operation for the
+        Submit one grant-bound typed room operation for the
         middleware pipeline (proposal, bound checks, one engine transition,
         confirmed revision, observations). Forwards Cascade competition
         control and panel-originated operations alike.
@@ -580,6 +578,11 @@ paths:
         `waiting` with per-verdict accounting (allow, deny with reason,
         timeout, unavailable) and the room stays in its editable pre-start
         state; the next revision-bound operation starts fresh.
+        Reservation-surface error
+        codes: RESERVATION_NOT_FOUND (404); GENERATION_MISMATCH,
+        REVISION_STALE, GRANT_REVOKED, OPERATION_ID_CONFLICT (409);
+        INVALID_OPERATION, INVALID_PARTICIPANTS (400);
+        CAPACITY_UNAVAILABLE (503).
       requestBody:
         required: true
         content:
@@ -598,7 +601,6 @@ paths:
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
   /hosted-rooms/{id}/operations/{operationId}:
-    x-planned: true
     parameters:
       - $ref: "#/components/parameters/HostedReservationID"
       - name: operationId
@@ -608,7 +610,7 @@ paths:
     get:
       operationId: getHostedRoomOperationReceipt
       summary: >-
-        Planned v1.11. Read one operation receipt — the resolution path for
+        Read one operation receipt — the resolution path for
         uncertain control outcomes (timeout, connection reset, or worker
         crash after the engine call but before the response).
       responses:
@@ -621,13 +623,12 @@ paths:
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
   /hosted-rooms/{id}/renew:
-    x-planned: true
     parameters:
       - $ref: "#/components/parameters/HostedReservationID"
     post:
       operationId: renewHostedRoomPresence
       summary: >-
-        Planned v1.11. Scoped service-presence renewal for a competition
+        Scoped service-presence renewal for a competition
         room. Renewal alone can never move the room state; losing the
         presence lease closes the room and releases slots without emitting
         match.settled if no match started.
@@ -717,34 +718,41 @@ components:
           type: string
           enum: [player, service]
           description: >-
-            v1.11 planned. Echo of the reservation kind; `service` rooms
+            v1.11. Echo of the reservation kind; `service` rooms
             carry a service-held host grant. Absent means player.
+        creatorId:
+          type: string
+          description: >-
+            v1.11. Echo of the reservation creator; for service-hosted
+            reservations this is the competition service principal, and
+            the Cascade competition facade authorizes every control call
+            against it.
         generation:
           type: string
           description: >-
-            v1.11 planned. Room generation identity bound at reservation;
+            v1.11. Room generation identity bound at reservation;
             room reuse after reclamation gets a new generation, so a stale
             operation or verdict can never address the newer room.
         revision:
           type: integer
           description: >-
-            v1.11 planned. Current room revision; confirmed room mutations
+            v1.11. Current room revision; confirmed room mutations
             increment it monotonically for this generation.
         grantVersion:
           type: integer
           description: >-
-            v1.11 planned. Current host-grant version; grant rotation
+            v1.11. Current host-grant version; grant rotation
             invalidates operations bound to older versions.
         expiresAt:
           type: string
           format: date-time
           description: >-
-            v1.11 planned. Service-presence deadline for competition rooms
+            v1.11. Service-presence deadline for competition rooms
             (extended only by the renew endpoint); ordinary reservations omit
             it and keep creator-presence semantics.
     RoomOperationRequest:
       type: object
-      description: v1.11 planned. One grant-bound typed room operation.
+      description: v1.11. One grant-bound typed room operation.
       required: [operationId, generation, grantVersion, expectedRevision, type]
       properties:
         operationId:
@@ -771,7 +779,7 @@ components:
           description: Typed arguments validated by the host before middleware consultation.
     RoomOperationReceipt:
       type: object
-      description: v1.11 planned. Authoritative outcome record for one operation.
+      description: v1.11. Authoritative outcome record for one operation.
       required: [operationId, status, createdAt]
       properties:
         operationId: { type: string }
