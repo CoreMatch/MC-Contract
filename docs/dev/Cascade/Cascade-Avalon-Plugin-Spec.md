@@ -65,3 +65,11 @@ Implementation references at review time include Avalon `internal/hosted/local.g
 | Settlement delivery (`4B`) | Use a bounded, expiring retry queue for both room types. Surface result loss due to eviction, expiry or failed handoff. |
 
 Specify the additive wire changes in OpenAPI and agree on acceptance fixtures before updating the runtime or publishing the SDK.
+
+Registration executed on 2026-12-16 (contract-first, all new surfaces marked `x-planned` and unmarked per endpoint as the runtimes land):
+
+- [Avalon plugin contract](../../api/openapi/avalon-plugin-v1.yaml) 1.4.0 — planned `room.operation.check` (revision-bound verdicts, required checks fail closed only under a bound competition policy) and `match.settled` (deliver tier, explicit win/draw/abandoned/unknown outcome, starters frozen at start, matchId scoring key). No plugin provider callback is added: the fixture and versioned roster arrive through the control surface per decision `1A`.
+- [Cascade management API](../../api/openapi/cascade-proxy.yaml) 1.4.0 — planned `/api/competition/*` control surface per decision `2A` (create, reservation read, typed operations, receipt lookup, scoped renew, close) with per-principal scope grants and the registered `cascade_competition_*` codes in [error-codes.md](../../api/error-codes.md).
+- [Cascade backend contract](../../api/openapi/cascade-backend-v1.yaml) 1.11.0 — planned service-hosted reservations (`hostKind`, frozen `competition` block), grant-bound operation submission, operation receipts with per-check verdict accounting, and presence renewal.
+- Acceptance fixtures — [first-release-competition](../../api/fixtures/first-release-competition/README.md) with signed request/verdict/settlement and control success/failure examples; regenerate via `scripts/gen-competition-fixtures.py`.
+- Drift checkers — both plugin event drift scripts now honor `x-planned` with two-sided self-tests (planned green, unplanned red).
