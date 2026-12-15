@@ -41,6 +41,8 @@ Helper accepts `conn.remoteHost` as an additive v4 operation. The request uses t
 
 For hosted rooms Avalon sends `host: false` before forwarding registration, then sends `host: true` only for the confirmed creator's connection. Avalon independently checks the authenticated actor and active room grant when it handles a panel action. When a Helper rejects the operation, Avalon fails the hosted path. A legacy Helper remains compatible with rooms that use its existing display behavior.
 
+`room.hostedSettings` adds built-in map selection, AI difficulty and the revealed-map option to the v4 settings transport. It uses the existing `settings` object with optional `defaultMapFile`, `aiDifficulty` and `revealedMap` fields. Avalon resolves a stock map name or filename against its catalog. Helper accepts only a built-in map filename and refreshes the battleroom after a successful change. Existing rooms using `room.settings` retain its current behavior.
+
 ## Delivery and acceptance
 
 | Checkpoint | Acceptance |
