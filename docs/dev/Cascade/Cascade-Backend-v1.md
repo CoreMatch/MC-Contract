@@ -124,8 +124,26 @@ the preamble are an unmodified native Rusted Warfare TCP stream.
 
 The proxy selects a backend using only a room code present in the client's
 initial `Preregister` packet. If no code is present, it uses the configured
-default backend. A room code submitted later in a prompt is handled by that
-selected backend; an established stream is never moved between backends.
+default backend. By default, the selected backend handles any room code
+submitted later in a prompt. An established stream is never moved between
+backends.
+
+### Cascade-managed lobby dialog
+
+Operators can enable `lobby_room_chooser` on Cascade with `require_chat_sign_in`
+when the default backend serves as a lobby and delegates native input dialogs
+to Cascade. This opt-in applies to uncoded connections on the main listener.
+On these connections, Cascade owns packets 117 and 118 and issues a distinct
+prompt ID for each login or room selection step. Replies must echo the current
+prompt ID. Room selection starts after sign-in or successful session restoration.
+
+The lobby previews public rooms with fresh, exact-generation jump routes and
+successful admission probes. A player can enter a room code, advance the list
+with `list` when more rooms are available, or enter `0` to stay. `/rooms` opens
+the chooser again. An accepted selection requests a native reconnect through
+Cascade using the existing exact-generation binding. The target still validates
+admission. One entry wins if an assignment and manual selection race.
+This profile currently exposes joining existing public rooms.
 
 ## Session state machine
 
