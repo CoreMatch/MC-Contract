@@ -18,7 +18,7 @@
 
 ---
 
-# Cascade Backend Contract v1.9.0
+# Cascade Backend Contract v1.10.0
 
 This contract defines the boundary between the Cascade edge proxy and an
 independently developed Rusted Warfare backend. The backend owns rooms, lobby
@@ -409,7 +409,13 @@ errors must not expose tokens, certificates, or internal backend details.
 - Duplicate room ownership is reported as a conflict and rejected for
   routing.
 
+## Hosted room management
+
+The [OpenAPI hosted-room routes](../../api/openapi/cascade-backend-v1.yaml) are available only on an Avalon lobby with an enabled manager and trusted Cascade control transport. The manager starts isolated Avalon and Helper processes, tracks capacity and returns generation-bound private routes. Cascade supplies the verified creator ID and must confirm admission before the managed reservation can remain active. See the [Relay room specification](Cascade-Relay-Rooms-Spec.md#on-demand-endpoint-discovery) for the allocation lifecycle and private endpoint discovery.
+
 ## Changelog
+
+- **v1.10.0** — Add opt-in Avalon hosted-room management routes.
 
 ### v1.8 → v1.9 (2026-12-09)
 

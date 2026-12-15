@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.9.0
+  version: 1.10.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -420,6 +420,77 @@ paths:
           $ref: "#/components/responses/TrustForbidden"
         "404":
           $ref: "#/components/responses/BackendError"
+  /hosted-rooms:
+    get:
+      operationId: getHostedRoomCapacity
+      summary: Read available slots from the trusted Avalon room manager
+      responses:
+        "200":
+          description: Manager capacity.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available: { type: integer, minimum: 0 }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+    post:
+      operationId: reserveHostedRoom
+      summary: Reserve an on-demand room for an authenticated creator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [creatorId, requestId]
+              properties:
+                creatorId: { type: string, minLength: 1, maxLength: 128 }
+                requestId: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        "202": { $ref: "#/components/responses/HostedReservation" }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+    get:
+      operationId: getHostedRoomReservation
+      responses:
+        "200": { $ref: "#/components/responses/HostedReservation" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+    delete:
+      operationId: closeHostedRoomReservation
+      responses:
+        "204": { description: Closure requested or reservation already absent. }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/admission:
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+    put:
+      operationId: activateHostedRoomReservation
+      summary: Confirm that the creator of a ready reservation has been admitted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [creatorId]
+              properties:
+                creatorId: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        "200": { $ref: "#/components/responses/HostedReservation" }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
 components:
   securitySchemes:
     # Retained for reference: under the `pinned` trust strategy the backend
@@ -428,6 +499,11 @@ components:
     mutualTLS:
       type: mutualTLS
   parameters:
+    HostedReservationID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
     SessionID:
       name: sessionID
       in: path
@@ -456,6 +532,24 @@ components:
         type: string
         pattern: "^[A-Za-z0-9._-]+$"
   schemas:
+    HostedReservation:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state:
+          type: string
+          enum: [starting, ready, active, closing, closed, failed]
+        room:
+          type: object
+          description: Private exact-room route for ready or active reservations.
+          required: [backendId, roomCode, gameAddress, controlUrl, createdAt]
+          properties:
+            backendId: { type: string }
+            roomCode: { type: string }
+            gameAddress: { type: string }
+            controlUrl: { type: string, format: uri }
+            createdAt: { type: string, format: date-time }
     RoomSummary:
       type: object
       required:
@@ -596,6 +690,12 @@ components:
           minimum: 0
           description: Size in bytes of the served file.
   responses:
+    HostedReservation:
+      description: State of an on-demand room reservation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HostedReservation"
     BackendError:
       description: Stable backend error response.
       content:
