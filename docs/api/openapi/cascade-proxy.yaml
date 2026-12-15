@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Proxy Management API
-  version: 1.3.0
+  version: 1.4.0
   description: >
     HTTP management surface of the Cascade edge proxy itself (the backend
     control plane it forwards to is specified separately in
@@ -27,7 +27,17 @@ info:
     envelope with `route_not_found` (404); recovered panics return
     `internal_error` (500). Success response shapes are unchanged. The
     account endpoints exist only when an HRPAuth client is configured; the
-    internal endpoints require the `X-Internal-Key` header.
+    internal endpoints require the `X-Internal-Key` header. v1.4 (2026-12-16):
+    registers the contract-first (`x-planned: true`) competition control
+    surface `/api/competition/*` per the approved first-release decisions
+    (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md: authorized competition
+    service as room host, authenticated push from the service to Cascade).
+    Separate operator-issued bearer tokens authenticate each service
+    principal with per-principal scope grants (create/control/renew are
+    distinct authorities; unconfigured callers are denied by default), and
+    these endpoints require the token even though the surrounding management
+    surface is network-gated. The planned markers are removed per endpoint
+    as the Cascade routes land.
 servers:
   - url: /
 paths:
@@ -256,6 +266,232 @@ paths:
           description: Room claimed by multiple backends; envelope with `cascade_room_conflict`
         '503':
           description: Backend unavailable; envelope with `cascade_backend_unavailable` (backend error answers forwarded verbatim)
+  /api/competition/rooms:
+    x-planned: true
+    post:
+      summary: Reserve a competition room for a fixture (authorized service caller)
+      description: >-
+        Creates an unlisted competition room on the trusted Avalon manager
+        (backend contract v1.11 `hostKind: service`) with the fixture, frozen
+        roster revision and bound policy version. Idempotency is by
+        `requestId` per service principal: a retry of the identical body
+        returns the existing reservation (200), and a retry whose body
+        differs under the same requestId conflicts
+        (`cascade_competition_operation_id_conflict`, 409). An in-flight
+        creation whose outcome is uncertain must be resolved by reading this
+        reservation (or the operation receipt), never by blindly creating a
+        second room for the same fixture. Requires scope `create`. The room
+        is unlisted with code-based access only; the returned roomCode is an
+        opaque admission secret for the fixture's participants and no player
+        join/invitation codes are ever echoed here.
+      security:
+        - competitionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, fixtureId, rosterRevision, policyVersion, participants]
+              properties:
+                requestId: { type: string, minLength: 1, maxLength: 128 }
+                fixtureId: { type: string, minLength: 1, maxLength: 128 }
+                rosterRevision: { type: integer, minimum: 1 }
+                policyVersion: { type: string, minLength: 1, maxLength: 64 }
+                maxPlayers: { type: integer, minimum: 1 }
+                participants:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [participantRef, name, team]
+                    properties:
+                      participantRef: { type: string, minLength: 1, maxLength: 128 }
+                      name: { type: string }
+                      accountRef: { type: ["string", "null"] }
+                      team: { type: integer }
+                      seat: { type: ["integer", "null"] }
+                      bot: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Reservation (created or resolved from an idempotent retry).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionReservation'
+        '400':
+          description: Malformed body; envelope with `invalid_json_body` or `cascade_competition_invalid_participants`.
+        '401':
+          description: Missing/unknown token; envelope with `cascade_competition_denied`.
+        '403':
+          description: Token lacks scope `create`; envelope with `cascade_competition_denied`.
+        '409':
+          description: Same requestId with a different body; envelope with `cascade_competition_operation_id_conflict`.
+        '503':
+          description: No manager capacity or backend unavailable; envelope with `cascade_competition_capacity_unavailable` or `cascade_backend_unavailable`.
+  /api/competition/rooms/{reservationId}:
+    x-planned: true
+    parameters:
+      - $ref: '#/components/parameters/CompetitionReservationID'
+    get:
+      summary: Read one competition reservation and its latest operation state
+      description: >-
+        The resolution path for uncertain control outcomes and for presence
+        accounting. Requires scope `control` on the reservation's owning
+        principal; reads never expose player join codes.
+      security:
+        - competitionBearer: []
+      responses:
+        '200':
+          description: Current reservation view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionReservation'
+        '401':
+          description: Envelope with `cascade_competition_denied`.
+        '404':
+          description: Unknown or reclaimed reservation; envelope with `cascade_competition_not_found`.
+    delete:
+      summary: Close a competition room and release its reservation
+      description: >-
+        Requests closure on the manager; terminal and idempotent (closing or
+        already reclaimed returns 204). Players return via the normal Avalon
+        leave path. If no match started, no match.settled event is emitted.
+        Requires scope `control`.
+      security:
+        - competitionBearer: []
+      responses:
+        '204':
+          description: Closure requested or reservation already absent.
+        '401':
+          description: Envelope with `cascade_competition_denied`.
+        '404':
+          description: Envelope with `cascade_competition_not_found`.
+  /api/competition/rooms/{reservationId}/operations:
+    x-planned: true
+    parameters:
+      - $ref: '#/components/parameters/CompetitionReservationID'
+    post:
+      summary: Submit one grant-bound typed room operation (start, team changes, settings)
+      description: >-
+        Forwards to the Avalon middleware (backend contract v1.11
+        `/hosted-rooms/{id}/operations`). The caller binds its host grant
+        (grantVersion), the room generation, a unique operationId and the
+        expectedRevision; the service may only operate on reservations it
+        created. All operations run through the same middleware as native
+        panel actions; no operation bypasses it. An accepted-but-uncertain
+        outcome is resolved by GET-ing the operation receipt, never by
+        re-issuing with a fresh id. Requires scope `control`.
+      security:
+        - competitionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operationId, generation, grantVersion, expectedRevision, type]
+              properties:
+                operationId: { type: string, minLength: 1, maxLength: 128 }
+                generation: { type: string }
+                grantVersion: { type: integer, minimum: 1 }
+                expectedRevision: { type: integer, minimum: 0 }
+                type:
+                  type: string
+                  description: Typed operation name (start, setTeams, seatChange, settings, addAi, removeAi, ...).
+                args:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '202':
+          description: Accepted; outcome arrives on the receipt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionOperationReceipt'
+        '400':
+          description: Envelope with `invalid_json_body` or `cascade_competition_invalid_operation`.
+        '401':
+          description: Envelope with `cascade_competition_denied`.
+        '404':
+          description: Envelope with `cascade_competition_not_found`.
+        '409':
+          description: >-
+            Stale or conflicting binding; envelope with
+            `cascade_competition_generation_mismatch`,
+            `cascade_competition_revision_stale`,
+            `cascade_competition_grant_revoked` or
+            `cascade_competition_operation_id_conflict`.
+  /api/competition/rooms/{reservationId}/operations/{operationId}:
+    x-planned: true
+    parameters:
+      - $ref: '#/components/parameters/CompetitionReservationID'
+      - in: path
+        name: operationId
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    get:
+      summary: Read one operation receipt
+      description: >-
+        Authoritative per-operation outcome including per-check verdict
+        accounting (explicit denials, timeouts and unavailable-input counts
+        reported separately). A `waiting` receipt means a required
+        competition check has no verdict yet — the room stays editable
+        pre-start and the service may retry with a fresh operation after
+        reconciling. Requires scope `control`.
+      security:
+        - competitionBearer: []
+      responses:
+        '200':
+          description: The receipt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionOperationReceipt'
+        '401':
+          description: Envelope with `cascade_competition_denied`.
+        '404':
+          description: Unknown reservation or operation; envelope with `cascade_competition_not_found`.
+  /api/competition/rooms/{reservationId}/renew:
+    x-planned: true
+    parameters:
+      - $ref: '#/components/parameters/CompetitionReservationID'
+    post:
+      summary: Renew the service-presence lease for a competition room
+      description: >-
+        The only scoped renewal the service holds; renewal alone can never
+        move room state. Losing the lease closes the room and releases the
+        slot. Requires a distinct scope `renew` — create/control authority
+        does not imply it.
+      security:
+        - competitionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grantVersion]
+              properties:
+                grantVersion: { type: integer, minimum: 1 }
+                leaseSeconds: { type: integer, minimum: 1, maximum: 3600 }
+      responses:
+        '200':
+          description: Lease renewed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [renewsUntil]
+                properties:
+                  renewsUntil: { type: string, format: date-time }
+        '401':
+          description: Envelope with `cascade_competition_denied` (also covers missing scope `renew`).
+        '404':
+          description: Envelope with `cascade_competition_not_found`.
+        '409':
+          description: Grant superseded/revoked; envelope with `cascade_competition_grant_revoked`.
   /api/auth/verify:
     post:
       summary: Verify HA credentials (only present when HRPAuth is configured)
@@ -371,7 +607,100 @@ paths:
         '500':
           description: Envelope with `cascade_database_not_configured` (no binding database) or `internal_error` (insert failed)
 components:
+  securitySchemes:
+    competitionBearer:
+      type: http
+      scheme: bearer
+      description: >-
+        v1.4 planned. Operator-issued token identifying one competition
+        service principal. Each principal carries independent scope grants
+        (`create`, `control`, `renew`); scopes are separate authorities, an
+        unconfigured caller or missing scope is denied by default
+        (401/`cascade_competition_denied`), and tokens are never accepted
+        from player traffic.
+  parameters:
+    CompetitionReservationID:
+      name: reservationId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
   schemas:
+    CompetitionReservation:
+      type: object
+      description: >-
+        v1.4 planned. Competition reservation view returned by create and
+        read. No player join code or invitation credential is ever included.
+      required: [reservationId, state, fixtureId, rosterRevision, policyVersion, generation]
+      properties:
+        reservationId: { type: string }
+        state:
+          type: string
+          enum: [starting, ready, active, closing, closed, failed]
+          description: Mirrors the Avalon manager reservation state.
+        fixtureId: { type: string }
+        rosterRevision: { type: integer }
+        policyVersion: { type: string }
+        generation:
+          type: string
+          description: Room generation identity bound at reservation.
+        revision:
+          type: integer
+          description: Current room revision (confirmed mutations increment it).
+        grantVersion:
+          type: integer
+          description: Current host-grant version the caller must bind to.
+        roomCode:
+          type: string
+          description: >-
+            Unlisted room access code for participant distribution by the
+            competition service; present once the exact room route exists.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Service-presence deadline; renewal extends it.
+        participants:
+          type: array
+          description: Frozen roster expectation as stored at reservation.
+          items:
+            type: object
+            required: [participantRef, team]
+            properties:
+              participantRef: { type: string }
+              team: { type: integer }
+              seat: { type: ["integer", "null"] }
+              joined:
+                type: boolean
+                description: Whether this participant has joined the current generation.
+    CompetitionOperationReceipt:
+      type: object
+      description: >-
+        v1.4 planned. Facade projection of the backend v1.11
+        RoomOperationReceipt; same status vocabulary and verdict accounting.
+      required: [operationId, status, createdAt]
+      properties:
+        operationId: { type: string }
+        generation: { type: string }
+        status:
+          type: string
+          enum: [pending, applied, denied, waiting, canceled, conflict]
+        reason: { type: string }
+        newRevision: { type: integer }
+        matchId:
+          type: string
+          description: Allocated match identity for start transitions, present even when the engine outcome is uncertain.
+        verdicts:
+          type: array
+          items:
+            type: object
+            required: [check, result]
+            properties:
+              check: { type: string }
+              result:
+                type: string
+                enum: [allow, deny, timeout, unavailable, stale]
+              reason: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ErrorEnvelope:
       type: object
       description: >-
