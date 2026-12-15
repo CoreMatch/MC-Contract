@@ -43,6 +43,8 @@ For hosted rooms Avalon sends `host: false` before forwarding registration, then
 
 `room.hostedSettings` adds built-in map selection, AI difficulty and the revealed-map option to the v4 settings transport. It uses the existing `settings` object with optional `defaultMapFile`, `aiDifficulty` and `revealedMap` fields. Avalon resolves a stock map name or filename against its catalog. Helper accepts only a built-in map filename and refreshes the battleroom after a successful change. Existing rooms using `room.settings` retain its current behavior.
 
+`conn.hostedSeat` applies an authorized seat or team change in a waiting room. It uses `room`, `conn` and `gen`, and a `seat` object containing at least one of `destination` or `team`. `target` optionally selects another player by zero-based engine slot and requires the caller's host grant. With no target, the operation changes the caller's own seat or team. Self-service cannot displace an occupied seat. Negative team values `-1` and `-3` select automatic team assignment and spectator mode respectively. After applying, Helper refreshes the native roster and emits the current position and team of connected players.
+
 ## Delivery and acceptance
 
 | Checkpoint | Acceptance |
