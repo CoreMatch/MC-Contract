@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Avalon Plugin Contract
-  version: 1.3.0
+  version: 1.4.0
   description: >-
     Versioned contract between the Avalon governance server (caller) and
     out-of-process plugins (HTTP servers). v1.0.0 (2026-11-07): initial
@@ -29,7 +29,18 @@ info:
     are Avalon knowledge entries 0006 (v1) and the v2 implementation
     status entry; this file is the schema/endpoint registration.
     v1.3.0 adds the optional player command capability and synchronous
-    command execution.
+    command execution. v1.4.0 registers the two planned hosted-room
+    competition events — room.operation.check (versioned check bound to one
+    operation proposal and room revision; required checks fail closed only
+    for a bound competition policy, ordinary rooms and legacy registrations
+    keep fail-open behavior) and match.settled (deliver-tier settlement with
+    the match identity, participants frozen at start and an explicit
+    outcome). Both paths carry `x-planned: true` until the Avalon runtime
+    lands; the planned marker is removed per event as the implementation
+    ships. Per the approved first-release policy
+    (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md), roster and team plans
+    reach a competition room through the Cascade competition control
+    surface, not a plugin callback, so v1.4.0 adds no provider callback.
 servers:
   - url: http://127.0.0.1:9800/v1
     description: >-
@@ -455,6 +466,103 @@ paths:
         default:
           description: Dropped and counted (observe tier, no retry).
 
+  /events/room.operation.check:
+    x-planned: true
+    post:
+      operationId: eventRoomOperationCheck
+      summary: Planned versioned operation check (dual mode; required checks fail closed only under a bound competition policy)
+      description: >-
+        Planned in the approved first-release plugin policy
+        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); `x-planned` is
+        removed when the Avalon hub emits this event. Consulted by Avalon
+        while running one hosted-room operation (native panel, competition
+        control, or permitted self-service — all share this middleware)
+        against the typed proposal before commit. The request carries the
+        room generation, the room revision of the snapshot the proposal was
+        built from, the operation id, the typed proposal, and for
+        competition rooms the frozen fixture expectation the proposal is
+        checked against. A verdict must identify the checked generation and
+        revision; a verdict for an older revision, or one whose generation
+        differs, is stale: Avalon discards it, the operation produces zero
+        engine calls and zero confirmed observations, and a fresh operation
+        is required. One bounded deadline (admissionTimeoutMs, further
+        capped by each plugin's manifest timeoutMs) is shared across the
+        whole decision; each enabled check is consulted at most once per
+        attempt; checks run in the policy's declared order and the first
+        refusal stops the chain. An allow can never override a deny.
+        Failure behavior by binding: ordinary (player-created) rooms and
+        every legacy v1 consultation keep the established fail-open
+        semantics — timeout, unreachable plugin, malformed verdict, and
+        deny-without-reason are counted and the operation proceeds. For a
+        competition room whose bound policy version marks a check required,
+        an explicit allow for the current revision is mandatory: an
+        explicit denial cancels the operation with the sanitized reason in
+        the operation receipt; a missing verdict (timeout, error, or
+        consulted plugin unready) leaves the room waiting in its editable
+        pre-start state — the room does not start, the grant is retained,
+        and the receipt reports verdict_missing. Explicit denials, timeouts
+        and unavailable-input counts are recorded and returned separately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomOperationCheckEvent"
+      responses:
+        "200":
+          description: The revision-bound verdict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomOperationCheckVerdict"
+        default:
+          description: >-
+            Non-2xx, unsigned, malformed or late answer: treated as no
+            verdict. Advisory checks and ordinary rooms fail open (counted);
+            a required competition check leaves the room waiting (counted as
+            verdict_missing in the operation receipt).
+  /events/match.settled:
+    x-planned: true
+    post:
+      operationId: eventMatchSettled
+      summary: Planned confirmed match settlement (tier deliver)
+      description: >-
+        Planned in the approved first-release plugin policy
+        (docs/dev/Cascade/Cascade-Avalon-Plugin-Spec.md); `x-planned` is
+        removed when the Avalon hub emits this event. Emitted once per
+        terminal outcome of a hosted-room match (win, draw, abandonment or
+        unknown), including matches whose room closes while a recipient is
+        offline. Delivery is at-least-once with the same bounded retry
+        semantics as game.over (exponential backoff, stable eventId across
+        retries, per-plugin dedup obligation), applied to BOTH room types:
+        competition and ordinary. The managed-room queue lives in the
+        longer-lived Avalon manager service outside the temporary per-room
+        data directory, so retained records survive room reclamation and a
+        delivery-worker restart; records are persisted before the room path
+        acknowledges the handoff. Queue capacity and retention bounds apply:
+        capacity eviction, retention expiry and a failed handoff (the record
+        never entering the queue) are accepted losses — each is counted and
+        logged separately and surfaced on the plugin status surface; the
+        contract guarantees no delivery to a permanently offline recipient.
+        Settlement never blocks lobby return or slot reuse. Consumers apply
+        the result once by matchId (event id dedups deliveries; match id
+        dedups scoring), a duplicate delivery can never change a final
+        outcome, and an outcome of `unknown` must be kept out of automatic
+        scoring until reconciled. A correction requires a separately
+        authorized revision with an audit trail; none is emitted in the
+        first release. If the room closes before any match started, no
+        match.settled event is emitted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchSettledEvent"
+      responses:
+        "200":
+          description: Ack (any 2xx; body ignored, signature verified).
+        default:
+          description: "Non-ack: Avalon retries per the delivery guarantee."
 components:
   securitySchemes:
     avalonSignature:
@@ -1016,3 +1124,238 @@ components:
               type: integer
               description: >-
                 Rejoin lockout in seconds; 0 = kick without a rejoin lock.
+
+    RoomOperationCheckEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          required: [room, operation]
+          properties:
+            event:
+              const: room.operation.check
+            eventVersion:
+              const: 1
+            room:
+              type: object
+              description: >-
+                Room reference extended with the instance generation and the
+                room revision the proposal was built against. Every field is
+                always serialized.
+              required: [kind, code, generation, revision]
+              properties:
+                kind:
+                  type: string
+                  enum: [server, cascade, relay, competition]
+                  description: >-
+                    competition marks a room reserved through the Cascade
+                    competition control surface with a service host grant.
+                code:
+                  type: string
+                generation:
+                  type: string
+                  description: >-
+                    Room generation identity (matches the hosted reservation
+                    generation); a verdict carrying another generation is
+                    stale.
+                revision:
+                  type: integer
+                  description: >-
+                    Room revision of the confirmed snapshot this proposal was
+                    constructed from.
+            operation:
+              type: object
+              required: [operationId, type, proposal, actor]
+              properties:
+                operationId:
+                  type: string
+                  description: >-
+                    Operation id of the attempt under check; reused across
+                    all checks of this attempt.
+                type:
+                  type: string
+                  description: >-
+                    Typed operation name (e.g. start, setTeams, seatChange,
+                    settings, addAi, removeAi). Open set; the proposal
+                    schema for each name is defined by the room operation
+                    service, not by this envelope.
+                proposal:
+                  type: object
+                  description: >-
+                    The typed arguments of the proposal, validated by the
+                    host before consultation. A check sees and answers only;
+                    it cannot mutate the proposal.
+                  additionalProperties: true
+                actor:
+                  type: object
+                  required: [kind]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [player, service, console]
+                    participantRef:
+                      type: string
+                      description: >-
+                        Scoped participant reference for kind=player;
+                        omitted for service and console actors. Never a
+                        credential or invitation code.
+                fixture:
+                  type: object
+                  description: >-
+                    Present only in competition rooms: the frozen fixture
+                    expectation the proposal is checked against.
+                  required: [fixtureId, rosterRevision, participants]
+                  properties:
+                    fixtureId:
+                      type: string
+                    rosterRevision:
+                      type: integer
+                    participants:
+                      type: array
+                      items:
+                        type: object
+                        required: [participantRef, team]
+                        properties:
+                          participantRef:
+                            type: string
+                            description: >-
+                              Stable scoped participant reference; display
+                              names are deliberately absent — two players
+                              may share one.
+                          team:
+                            type: integer
+                          seat:
+                            type: integer
+                            description: Expected engine seat when fixed.
+
+    RoomOperationCheckVerdict:
+      type: object
+      description: >-
+        Revision-bound verdict for one room.operation.check consultation.
+        Avalon matches checkedGeneration and checkedRevision against the
+        request; any mismatch is a stale verdict and is discarded.
+      required: [allowed, checkedGeneration, checkedRevision]
+      properties:
+        allowed:
+          type: boolean
+        reason:
+          type: string
+          description: >-
+            Mandatory when allowed=false (a deny without a reason is
+            malformed: advisory contexts fail open, a required competition
+            check treats it as no verdict). Sanitized before display.
+        checkedGeneration:
+          type: string
+        checkedRevision:
+          type: integer
+
+    MatchSettledEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelope"
+        - type: object
+          required: [room, match]
+          properties:
+            event:
+              const: match.settled
+            eventVersion:
+              const: 1
+            room:
+              allOf:
+                - $ref: "#/components/schemas/RoomRef"
+                - type: object
+                  required: [generation]
+                  properties:
+                    kind:
+                      type: string
+                      enum: [server, cascade, relay, competition]
+                      description: >-
+                        competition marks a room reserved through the Cascade
+                        competition control surface.
+                    generation:
+                      type: string
+                      description: >-
+                        Room generation the match ran on; a stale report
+                        cannot address a later room reusing the instance.
+                    revision:
+                      type: integer
+                      description: Room revision at settlement.
+            match:
+              type: object
+              description: >-
+                Terminal result with identities frozen at confirmed start.
+                Restricted to scoped participant references; carries no
+                credentials, invitation codes or reservation ids.
+              required:
+                [matchId, outcome, terminalReason, participants, startedAt, endedAt]
+              properties:
+                matchId:
+                  type: string
+                  description: >-
+                    m_ + 26-char Crockford ULID, allocated for the start
+                    transition and retained through uncertain engine
+                    outcomes. Consumers apply the result once per matchId.
+                  pattern: "^m_[0-9A-HJKMNP-TV-Z]{26}$"
+                fixtureId:
+                  type: ["string", "null"]
+                  description: Fixture identity for competition rooms; null otherwise.
+                rosterRevision:
+                  type: ["integer", "null"]
+                  description: Roster revision frozen at start; null for ordinary rooms.
+                outcome:
+                  type: string
+                  enum: [win, draw, abandoned, unknown]
+                  description: >-
+                    Explicit terminal outcome. unknown covers a forced end
+                    with no engine settlement data and must stay out of
+                    automatic scoring until reconciled; only win carries
+                    winners.
+                terminalReason:
+                  type: string
+                  enum: [completed, host_departed, service_presence_expired, forced_end, all_disconnected]
+                winnerParticipantRefs:
+                  type: array
+                  description: >-
+                    Empty unless outcome=win. References from the frozen
+                    start roster, never names.
+                  items:
+                    type: string
+                participants:
+                  type: array
+                  description: Confirmed starters and their teams frozen at start.
+                  items:
+                    type: object
+                    required: [participantRef, name, team, seat, bot]
+                    properties:
+                      participantRef:
+                        type: string
+                        description: >-
+                          Scoped participant reference fixed at start (the
+                          scoring key; display names may collide).
+                      name:
+                        type: string
+                        description: Display name at start; informational only.
+                      team:
+                        type: integer
+                      seat:
+                        type: integer
+                      bot:
+                        type: boolean
+                startedAt:
+                  type: string
+                  format: date-time
+                endedAt:
+                  type: string
+                  format: date-time
+                mapName:
+                  type: string
+                durationSec:
+                  type: integer
+                stats:
+                  type: object
+                  description: >-
+                    Optional engine-reported statistics keyed by
+                    participantRef, mirroring the game.over playerData
+                    shape with references instead of names.
+                  additionalProperties:
+                    type: object
+                    additionalProperties:
+                      type: integer
