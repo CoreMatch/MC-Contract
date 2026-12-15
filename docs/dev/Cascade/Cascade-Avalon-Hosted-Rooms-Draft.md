@@ -14,6 +14,8 @@ The current [backend contract](Cascade-Backend-v1.md), [backend OpenAPI](../../a
 | How to extend a room | [Plugin interfaces](#plugin-interfaces) · [Failure behavior](#failure-behavior) · [SDK and local tests](#write-and-test-one-plugin) |
 | What remains to implement | [Findings](#where-the-current-path-breaks) · [Contracts](#contract-work-before-implementation) · [Verification](#verification) |
 
+The [Relay-style player rooms specification](Cascade-Relay-Rooms-Spec.md) records the approved player flow and delivery order. Its decisions take precedence for player visibility, host departure and on-demand allocation.
+
 ## Two ways to play the same 2v2
 
 Both examples initially pair A and B against C and D. The four-player rule belongs to these fixtures. Ordinary rooms retain stock start rules.
