@@ -211,6 +211,8 @@ The initial compatibility probes did not exercise live game traffic, account bin
 
 Cascade's `TestEnhancedFirstUseRegistrationRequiresDurableConsent` exercises checkpoint 4 over real loopback game TCP and TLS with a migrated SQLite store. The first connection reaches backend preregistration but closes without forwarding `RegisterPlayer` or binding the backend identity. After confirmation, a fresh TLS attempt binds its new backend session and forwards the unchanged native registration. The test uses an Arena grant fixture and a backend protocol fixture, not deployed Arena or real Avalon.
 
+An owner-approved technical smoke test used the real Avalon backend from a disposable, loopback-only Cascade with separate SQLite and Redis. Cascade matched Avalon's command catalog, became ready, listed one real room and relayed a stock preregistration response (packet 161). The smoke did not submit a native registration or wire Enhanced OAuth admission. Separately, a temporary remote TLS listener reached through an SSH tunnel passed hostname verification with the bundled JVM when that probe trusted the temporary CA. Wrong-host and stock-trust checks rejected the certificate. Neither test changed production listeners or the installed game trust store.
+
 The isolated deployment and rollback have not been signed off. An HTTPS check from the development environment rejected the candidate hostname `qd.samuelcheston.com` due to certificate name mismatch; this is not a probe of the staging game listener. No public trust bypass or production enablement was used.
 
 ### Reviewed implementation points
