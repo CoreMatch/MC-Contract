@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HA-Cupbearer API
-  version: 1.22.0
+  version: 1.23.0
   description: >
     Contract for the HA-Cupbearer HTTP surface. The service has three
     roles: (1) a read-only delivery service for the version manifest and
@@ -286,6 +286,20 @@ info:
     publishes the same records as `data.migrations[]`. Refusal code
     `layout_migration_required`, the plan blocker vocabulary and the record
     reason vocabulary are registered in `docs/api/error-codes.md`.
+
+    Since contract 1.23.0 this file registers the static website delivery
+    surface of `docs/api/cupbearer-static-sites.md`. The delivery summary and
+    detail gain optional `sites` projections, and the new
+    `/api/v1/deploy/sites*` routes are registered `x-planned` (the
+    implementation lands later; the marker is removed in the same change that
+    lands the handlers). A new `operatorToken` security scheme
+    (`X-Operator-Token`) separates operator approval of adoption and
+    retirement from the CI deploy token — a deploy token, `grail ci all` or
+    `--approve` can never satisfy it. Certificate upload is a bounded JSON
+    body streamed to the local plugin over stdin, never logged, buffered to
+    disk, cached or auto-retried, and only public certificate metadata is
+    returned. The `site_*` error family is registered in
+    `docs/api/error-codes.md`.
 servers:
   - url: /
 
@@ -1433,6 +1447,385 @@ paths:
           description: Delivery not found
         '409':
           description: An apply or orchestration run is already in progress
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites:
+    get:
+      x-planned: true
+      summary: List the static website inventory
+      description: >
+        Read-only site inventory: owned, foreign, absent-but-authorized and
+        retired entries. A matching domain or directory confers no ownership.
+        Read-only like the other deploy views. Returns 503 when orchestration
+        is disabled.
+      responses:
+        '200':
+          description: Site inventory
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          count: { type: integer }
+                          sites:
+                            type: array
+                            items: { $ref: '#/components/schemas/DeploySiteView' }
+        '503':
+          description: Orchestration disabled
+
+  /api/v1/deploy/sites/{site}:
+    get:
+      x-planned: true
+      summary: Full view of one static website
+      description: >
+        Full site view: the signed desired intent, the observed panel/vhost
+        state, the diff between them, releases, public TLS metadata, the
+        rollback candidate, blockers, the pending plan/approval and every
+        execution record. Read-only. Returns 503 when orchestration is
+        disabled.
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Site detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteDetail' }
+        '404':
+          description: Site not found (`site_not_found`)
+        '503':
+          description: Orchestration disabled
+
+  /api/v1/deploy/sites/{site}/adopt:
+    post:
+      x-planned: true
+      summary: Derive an adoption plan for an existing panel entry
+      description: >
+        Read-only comparison of the named existing panel entry (root, run
+        path, domains, handlers, redirects, TLS, includes, writers), then
+        derives an adoption plan with verified backup scope. The plan waits
+        for operator approval (`POST .../approve` with operatorToken) — this
+        route NEVER adopts directly and a deploy token cannot approve it.
+        Auth: X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploySiteAdoptRequest'
+      responses:
+        '200':
+          description: Adoption plan derived (detail with pending plan returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteDetail' }
+        '400':
+          description: Ownership conflict, policy denial or incompatible site (`site_ownership_conflict`, `site_policy_denied`)
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites/{site}/approve:
+    post:
+      x-planned: true
+      summary: Operator approval of a pending adoption or retirement plan
+      description: >
+        Approves a pending adoption or retirement plan. The body carries the
+        `plan_digest` of the plan being approved: an approval binds to
+        exactly one plan, so a mismatch answers 409 with the current digest.
+        Auth: X-Operator-Token — the target-side operator approval authority,
+        independent of the deploy token; a deploy token, `grail ci all` or
+        `--approve` can never satisfy it. Fail-closed: 503 when orchestration
+        is disabled or the operator token is unconfigured.
+      security:
+        - operatorToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeployDeliveryApproveRequest'
+      responses:
+        '200':
+          description: Plan approved (site detail returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteDetail' }
+        '400':
+          description: Malformed body or missing plan_digest
+        '401':
+          description: Invalid or missing X-Operator-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: Plan changed since it was shown (current plan_digest returned)
+        '503':
+          description: Orchestration disabled or operator token unconfigured
+
+  /api/v1/deploy/sites/{site}/apply:
+    post:
+      x-planned: true
+      summary: Execute an approved pending site plan
+      description: >
+        Executes the approved pending site plan (adoption cutover or
+        retirement) under lock with re-validated identity. Single-flight: a
+        concurrent site operation is rejected with 409 (`site_busy`). A plan
+        that is not approved, or one the policy refuses, is refused with 400
+        (`site_approval_required`) — never half-applied. Auth: X-Deploy-Token
+        (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: Apply started (execution record returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployExecutionRecord' }
+        '400':
+          description: Plan not approved or refused by policy (`site_approval_required`)
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites/{site}/certificate:
+    post:
+      x-planned: true
+      summary: Install an operator-supplied certificate
+      description: >
+        The body is a bounded JSON payload (≤ 64 KiB). The PEM pair is
+        streamed through to the local guard plugin over stdin; it never
+        appears in arguments, environment, URLs, logs, disk buffers, caches,
+        queues or audit payloads, and there are no automatic retries.
+        Validates chain/key pairing, host coverage, dates and target trust
+        policy on the target, backs up the old binding, installs via the
+        panel, verifies live SNI per bound name, then optionally enables the
+        HTTPS redirect. The response carries only public metadata. Auth:
+        X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploySiteCertificateRequest'
+      responses:
+        '200':
+          description: Certificate installed (site detail with public TLS metadata returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteDetail' }
+        '400':
+          description: Invalid certificate material (`site_tls_invalid`)
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: Stale plan or a serialized operation in progress (`site_plan_stale`, `site_busy`)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites/{site}/rollback:
+    post:
+      x-planned: true
+      summary: Roll a site back to a previous verified state
+      description: >
+        `grail` source: restores the previous verified release pointer AND
+        the affected panel/TLS/routing configuration, then re-probes.
+        `producer` source: configuration only — content is never restored,
+        pruned or replaced. Auth: X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to:
+                  type: string
+                  description: Release digest to restore; defaults to the last verified release.
+      responses:
+        '202':
+          description: Rollback started (execution record returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeployExecutionRecord' }
+        '400':
+          description: No rollback candidate, or recovery failed (`site_recovery_failed`)
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites/{site}/retire:
+    post:
+      x-planned: true
+      summary: Derive a retirement plan for an owned site
+      description: >
+        Derives a retirement plan (identity + dependency verification,
+        affected-path inventory, verified recovery set, protected-data
+        proof) that waits for operator approval (`POST .../approve` with
+        operatorToken); this route NEVER removes directly. Auth:
+        X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [panel_id]
+              properties:
+                panel_id: { type: integer }
+                expected_root: { type: string }
+                expected_domains:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Retirement plan derived (detail with pending plan returned)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteDetail' }
+        '400':
+          description: Unsafe removal, producer conflict or remaining dependents (`site_removal_unsafe`, `site_producer_conflict`)
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+        '503':
+          description: Orchestration disabled or deploy token not configured
+
+  /api/v1/deploy/sites/{site}/verify:
+    post:
+      x-planned: true
+      summary: Run the declared probes against the site
+      description: >
+        Runs the declared probes against a fixed target address with the
+        correct Host and TLS SNI per bound name; compares bytes/digest,
+        content types, redirect destinations and negative paths. Origin
+        verification is reported separately from external DNS reachability.
+        Auth: X-Deploy-Token (fail-closed).
+      security:
+        - deployToken: []
+      parameters:
+        - name: site
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ResponseEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DeploySiteVerifyResult' }
+        '400':
+          description: Malformed request or site not verifiable
+        '401':
+          description: Invalid or missing X-Deploy-Token
+        '404':
+          description: Site not found (`site_not_found`)
         '503':
           description: Orchestration disabled or deploy token not configured
 
@@ -4861,6 +5254,12 @@ components:
           type: object
           additionalProperties: true
           description: Interpolation params for `pending_reason_code`.
+        sites:
+          type: array
+          items: { type: string }
+          description: >
+            Site IDs carried by the delivery (contract 1.23.0); optional,
+            absent on service-only deliveries.
     DeployDeliveryDetail:
       type: object
       description: >
@@ -4896,6 +5295,12 @@ components:
             artifact per service reports the same facts it did before. Empty means
             no artifact stage, unchanged from the empty single value.
           items: { $ref: '#/components/schemas/DeployDeliveryArtifact' }
+        sites:
+          type: array
+          description: >
+            Site projections carried by the delivery (contract 1.23.0);
+            optional, absent on service-only deliveries.
+          items: { $ref: '#/components/schemas/DeploySiteView' }
         plan: { $ref: '#/components/schemas/DeployDeliveryPlan' }
         approval: { $ref: '#/components/schemas/DeployDeliveryApproval' }
         executions:
@@ -4929,7 +5334,11 @@ components:
           type: string
           description: >
             Stable machine token of the operation (e.g. read / create /
-            modify / stop / start / retire / recover / verify).
+            modify / stop / start / retire / recover / verify), plus the
+            site actions (contract 1.23.0): site_inspect / site_stage /
+            site_create / site_bind / site_configure / site_certificate /
+            site_activate / site_verify / site_restore / site_adopt /
+            site_retire.
         target:
           type: string
           description: The `service_id` (or the concrete resource) the step acts on.
@@ -5008,6 +5417,232 @@ components:
       properties:
         plan_digest: { type: string }
         comment: { type: string }
+    DeploySiteView:
+      type: object
+      description: >
+        List-view projection of one static website (contract 1.23.0).
+      required: [service_id, content_source, ownership, state]
+      properties:
+        service_id: { type: string }
+        content_source:
+          type: string
+          enum: [grail, producer]
+        ownership:
+          type: string
+          enum: [owned, foreign, absent, pending]
+          description: >
+            `absent` = authorized binding, no panel entry yet; a matching
+            domain or directory confers no ownership.
+        state:
+          type: string
+          enum: [healthy, degraded, pending, unmanaged, retired]
+        panel_id: { type: integer }
+        panel_name: { type: string }
+        primary_domain: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        install_root: { type: string }
+        active_release:
+          type: string
+          description: >
+            Digest of the served grail release; empty for producer sites.
+        tls: { $ref: '#/components/schemas/DeploySiteTLSView' }
+        pending_reason: { type: string }
+        pending_reason_code:
+          type: string
+          description: i18n companion (contract 1.16.0 discipline) for `pending_reason`.
+        pending_reason_params:
+          type: object
+          additionalProperties: true
+        last_verified_at: { type: string, format: date-time }
+    DeploySiteDetail:
+      type: object
+      description: >
+        Full view of one static website (contract 1.23.0): the list-view
+        fields plus the signed desired intent, the observed panel/vhost
+        state, the diff, releases, rollback candidate, blockers, the pending
+        plan/approval and every execution record.
+      required: [service_id]
+      properties:
+        service_id: { type: string }
+        content_source:
+          type: string
+          enum: [grail, producer]
+        ownership:
+          type: string
+          enum: [owned, foreign, absent, pending]
+        state:
+          type: string
+          enum: [healthy, degraded, pending, unmanaged, retired]
+        panel_id: { type: integer }
+        panel_name: { type: string }
+        primary_domain: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        install_root: { type: string }
+        active_release: { type: string }
+        tls: { $ref: '#/components/schemas/DeploySiteTLSView' }
+        pending_reason: { type: string }
+        pending_reason_code: { type: string }
+        pending_reason_params:
+          type: object
+          additionalProperties: true
+        last_verified_at: { type: string, format: date-time }
+        desired:
+          type: object
+          description: >
+            Signed intent projection: routing, index, redirects, probes,
+            depends_on, tls intent, intent (present/retire).
+          properties:
+            routing: { type: string, enum: [static, spa] }
+            index: { type: string }
+            redirects:
+              type: array
+              items:
+                type: object
+                properties:
+                  from: { type: string }
+                  to: { type: string }
+                  status: { type: integer }
+            probes:
+              type: array
+              items:
+                type: object
+                properties:
+                  path: { type: string }
+                  status: { type: integer }
+                  file: { type: string }
+            depends_on:
+              type: array
+              items: { type: string }
+            tls:
+              type: object
+              properties:
+                mode: { type: string, enum: [http, existing, uploaded] }
+                cert_ref: { type: string }
+                redirect_https: { type: boolean }
+            intent: { type: string, enum: [present, retire] }
+        observed:
+          type: object
+          description: Effective panel/vhost facts.
+          properties:
+            panel_id: { type: integer }
+            domains:
+              type: array
+              items: { type: string }
+            root: { type: string }
+            run_path: { type: string }
+            handlers:
+              type: array
+              items: { type: string }
+            overrides_allowed: { type: boolean }
+            redirect_https: { type: boolean }
+            tls_fingerprint: { type: string }
+        diff:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              observed: { type: string }
+              desired: { type: string }
+              action: { type: string }
+        releases:
+          type: array
+          items:
+            type: object
+            properties:
+              digest: { type: string }
+              verified_at: { type: string, format: date-time }
+              active: { type: boolean }
+              size_bytes: { type: integer }
+        rollback_candidate: { type: string }
+        blockers:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              params:
+                type: object
+                additionalProperties: true
+              detail: { type: string }
+        plan: { $ref: '#/components/schemas/DeployDeliveryPlan' }
+        approval: { $ref: '#/components/schemas/DeployDeliveryApproval' }
+        executions:
+          type: array
+          items: { $ref: '#/components/schemas/DeployExecutionRecord' }
+    DeploySiteTLSView:
+      type: object
+      description: Public certificate metadata only — never key material.
+      properties:
+        mode:
+          type: string
+          enum: [http, existing, uploaded]
+        cert_ref: { type: string }
+        fingerprint:
+          type: string
+          description: sha256 of the leaf DER.
+        issuer: { type: string }
+        subject: { type: string }
+        names:
+          type: array
+          items: { type: string }
+        not_before: { type: string, format: date-time }
+        not_after: { type: string, format: date-time }
+        redirect_https: { type: boolean }
+    DeploySiteAdoptRequest:
+      type: object
+      description: >
+        Names the exact existing panel entry to compare. The comparison is
+        read-only; adoption requires operator approval and a verified backup
+        before any ownership change.
+      required: [panel_id]
+      properties:
+        panel_id:
+          type: integer
+          minimum: 1
+        expected_root: { type: string }
+        expected_domains:
+          type: array
+          items: { type: string }
+    DeploySiteCertificateRequest:
+      type: object
+      description: >
+        ≤ 64 KiB total. Streamed to the local plugin over stdin; never
+        logged or persisted by any proxy. Only public metadata leaves the
+        target.
+      required: [cert_pem, key_pem]
+      properties:
+        cert_pem:
+          type: string
+          description: Full PEM chain.
+        key_pem:
+          type: string
+          description: Matching unencrypted PEM private key.
+        redirect_https: { type: boolean }
+    DeploySiteVerifyResult:
+      type: object
+      description: Outcome of running the declared probes against the site.
+      required: [service_id, pass, results]
+      properties:
+        service_id: { type: string }
+        checked_at: { type: string, format: date-time }
+        pass: { type: boolean }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              host: { type: string }
+              path: { type: string }
+              expected_status: { type: integer }
+              actual_status: { type: integer }
+              content_match: { type: boolean }
+              pass: { type: boolean }
+              detail: { type: string }
     DeployManifestHooks:
       type: object
       description: Optional `hooks` section of a bare-metal Tinyvisor deploy manifest.
@@ -5336,3 +5971,11 @@ components:
         (never in the repository). Forwarded server-side by the ops panel
         (Cupbearer-WebUI); browsers never see it. Mutating
         endpoints fail closed (503) when the token is not configured.
+    operatorToken:
+      type: apiKey
+      in: header
+      name: X-Operator-Token
+      description: >
+        Target-side operator approval authority for site adoption and
+        retirement; independent of deployToken. Fail-closed — 503 when
+        unconfigured; never accepted from CI automation.

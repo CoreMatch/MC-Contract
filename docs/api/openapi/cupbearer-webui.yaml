@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cupbearer-WebUI Armorial first-run API
-  version: 1.3.0
+  version: 1.4.0
   description: >
     Contract for the Cupbearer-WebUI ops panel surface added for the Armorial
     first-run flow (spec: `knowledge/0009-armorial-first-run.md` in
@@ -57,6 +57,17 @@ info:
     of demanding an Authorization header from the page. Provisioning the
     credential goes through the existing shared settings form (preview / apply),
     which is why this file registers only its custody state.
+
+    Since contract 1.4.0 the panel gains guarded operator site views and
+    server-side forwarding for the Cupbearer 1.23.0 static website surface
+    (`/api/orchestration/sites*`, registered `x-planned` — the implementation
+    lands later and the marker is removed in the same change). Certificate
+    upload streams through the backend without disk buffering, body logging,
+    caching or retries. Operator approval forwarding uses an operator
+    credential held server-side (`cupbearer.operator_token`), never
+    browser-exposed; the forwarding is refused with 503
+    `operator_token_missing` when it is unconfigured. Automation credentials,
+    panel key paths and certificate contents stay out of browser responses.
 servers:
   - url: /
     description: Cupbearer-WebUI panel (same origin as the panel UI)
@@ -1316,6 +1327,373 @@ paths:
         '401': { description: Invalid session }
         '409':
           description: An apply or orchestration run is already in progress
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites:
+    get:
+      x-planned: true
+      summary: List the static website inventory
+      description: >
+        Forwards `GET /api/v1/deploy/sites`: the read-only site inventory
+        (owned, foreign, absent-but-authorized, retired). A matching domain
+        or directory confers no ownership.
+      responses:
+        '200':
+          description: Site inventory
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteListEnvelope' }
+        '401': { description: Invalid session }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}:
+    get:
+      x-planned: true
+      summary: Read one site's desired intent, observed state and diff
+      description: >
+        Forwards `GET /api/v1/deploy/sites/{site}`: the signed desired
+        intent, the observed panel/vhost state, the diff, releases, public
+        TLS metadata, the rollback candidate, blockers, the pending
+        plan/approval and every execution record.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Site detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteDetailEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/adopt:
+    post:
+      x-planned: true
+      summary: Derive an adoption plan for an existing panel entry
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/adopt`: a read-only
+        comparison of the named existing panel entry, then an adoption plan
+        with verified backup scope. The plan waits for operator approval —
+        this route never adopts directly and a deploy token cannot approve
+        it.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteAdoptRequest' }
+      responses:
+        '200':
+          description: Adoption plan derived (detail with pending plan returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteDetailEnvelope' }
+        '400':
+          description: Ownership conflict, policy denial or incompatible site
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/approve:
+    post:
+      x-planned: true
+      summary: Operator approval of a pending adoption or retirement plan
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/approve`. The panel
+        attaches the operator credential held server-side
+        (`cupbearer.operator_token`) — never browser-exposed; a deploy token
+        or CI automation can never satisfy it. The body carries the
+        `plan_digest` being approved; a plan that changed since it was shown
+        answers 409 with the current digest.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './ha-cupbearer.yaml#/components/schemas/DeployDeliveryApproveRequest' }
+      responses:
+        '200':
+          description: Plan approved (site detail returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteDetailEnvelope' }
+        '400':
+          description: Malformed body or missing plan_digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: Plan changed since it was shown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: >
+            Orchestration is disabled, the backend is unreachable, or no
+            server-side operator credential is configured
+            (`operator_token_missing`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/apply:
+    post:
+      x-planned: true
+      summary: Execute an approved pending site plan
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/apply`: executes the
+        approved pending site plan (adoption cutover or retirement) under
+        lock with re-validated identity; single-flight. A plan that is not
+        approved, or one the policy refuses, is refused and never
+        half-applied.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      responses:
+        '202':
+          description: Apply started, execution record returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteApplyEnvelope' }
+        '400':
+          description: Plan not approved or refused by policy (`site_approval_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/certificate:
+    post:
+      x-planned: true
+      summary: Install an operator-supplied certificate
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/certificate`. The bounded
+        body (≤ 64 KiB) is streamed through the backend: no disk buffering,
+        no request-body logging, no caching, telemetry, redirects or
+        automatic retries anywhere in the proxy chain. Form contents are
+        cleared after submission. Errors are sanitized — no raw subprocess
+        output. Only public certificate metadata is returned.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteCertificateRequest' }
+      responses:
+        '200':
+          description: Certificate installed (site detail with public TLS metadata returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteDetailEnvelope' }
+        '400':
+          description: Invalid certificate material (`site_tls_invalid`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: Stale plan or a serialized operation in progress (`site_plan_stale`, `site_busy`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/rollback:
+    post:
+      x-planned: true
+      summary: Roll a site back to a previous verified state
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/rollback`. `grail`
+        source: restores the previous verified release pointer and the
+        affected panel/TLS/routing configuration, then re-probes. `producer`
+        source: configuration only — content is never restored, pruned or
+        replaced.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                to:
+                  type: string
+                  description: Release digest to restore; defaults to the last verified release.
+      responses:
+        '202':
+          description: Rollback started, execution record returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteApplyEnvelope' }
+        '400':
+          description: No rollback candidate, or recovery failed (`site_recovery_failed`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/retire:
+    post:
+      x-planned: true
+      summary: Derive a retirement plan for an owned site
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/retire`: derives a
+        retirement plan (identity + dependency verification, affected-path
+        inventory, verified recovery set, protected-data proof) that waits
+        for operator approval; never removes directly.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [panel_id]
+              properties:
+                panel_id: { type: integer }
+                expected_root: { type: string }
+                expected_domains:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Retirement plan derived (detail with pending plan returned)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteDetailEnvelope' }
+        '400':
+          description: Unsafe removal, producer conflict or remaining dependents (`site_removal_unsafe`, `site_producer_conflict`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '409':
+          description: A serialized site operation is in progress (`site_busy`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '503':
+          description: Orchestration is disabled, or the backend is unreachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+
+  /api/orchestration/sites/{site}/verify:
+    post:
+      x-planned: true
+      summary: Run the declared probes against the site
+      description: >
+        Forwards `POST /api/v1/deploy/sites/{site}/verify`: probes run
+        against a fixed target address with the correct Host and TLS SNI per
+        bound name; bytes/digest, content types, redirect destinations and
+        negative paths are compared. Origin verification is reported
+        separately from external DNS reachability.
+      parameters:
+        - { name: site, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteVerifyEnvelope' }
+        '400':
+          description: Malformed request or site not verifiable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
+        '401': { description: Invalid session }
+        '404':
+          description: Unknown site (`site_not_found`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
@@ -3583,6 +3961,77 @@ components:
           properties:
             execution:
               $ref: './ha-cupbearer.yaml#/components/schemas/DeployExecutionRecord'
+
+    SiteListEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - count
+            - sites
+          properties:
+            count:
+              type: integer
+            sites:
+              type: array
+              items:
+                $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteView'
+
+    SiteDetailEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteDetail'
+
+    SiteApplyEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          type: object
+          required:
+            - execution
+          properties:
+            execution:
+              $ref: './ha-cupbearer.yaml#/components/schemas/DeployExecutionRecord'
+
+    SiteVerifyEnvelope:
+      type: object
+      required:
+        - success
+        - data
+      properties:
+        success:
+          type: boolean
+          const: true
+        message:
+          type: string
+        data:
+          $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteVerifyResult'
 
     SnapshotPageEnvelope:
       type: object

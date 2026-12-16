@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Grail API
-  version: 0.5.0
+  version: 0.6.0
   description: >
     Contract for Grail, the HA ecosystem's artifact distribution upstream:
     an origin plus tiered pull-only mirrors, publishing signed artifacts
@@ -91,6 +91,30 @@ info:
     struct, so the four required fields keep the 0.4.0 shape and an old consumer
     that ignores the additions is not misled — an absent `revoked` reads as not
     revoked, an absent `last_pull_*` pair as never observed.
+
+    0.6.0 (2026-12-16): website-bearing deliveries
+    (docs/api/cupbearer-static-sites.md). `DeliveryManifest` and
+    `SubmitDeliveryRequest` gain the optional integer `schema_version`
+    (absent = 1, the legacy service-only shape; 2 = the website variant) and
+    the optional `sites` array beside `services`. Both fields are omitempty,
+    so a legacy submission keeps the 0.5.0 shape byte for byte and its
+    `delivery_id` is unchanged. A version-2 delivery needs at least one
+    target across `services` and `sites`, shares one ID namespace between
+    them, and carries resolved environment site bindings inside
+    `env_manifest.sites` so the signed payload states the domains, root and
+    TLS intent — not just a file digest. Sites have two content sources:
+    `grail` (a signed static archive artifact) and `producer` (a `services[]`
+    member owns the output directory; no artifact). Origin validation rejects
+    unsupported schema versions (`dist_delivery_schema_unsupported`) and
+    malformed site entries (`dist_delivery_sites_invalid`). Capability
+    boundary: an older origin may silently drop unknown JSON fields, so a
+    publisher of a version-2 delivery MUST verify the returned signed payload
+    contains the complete submitted intent including every site; a mismatch
+    (`dist_delivery_intent_mismatch`, publisher-side) blocks the whole plan
+    before any member mutates. `DeployConstraints.required_capabilities`
+    gains the `site_*` vocabulary; a receiver that does not know a required
+    capability must refuse the entire delivery. `DeliverySummary` gains the
+    optional `sites` id list.
 servers:
   - url: /
 
@@ -500,10 +524,30 @@ paths:
         caller-supplied content) answers 200 with the stored envelope; the
         same `delivery_id` with different content answers 409. Validation
         (400): `delivery_id` must match `[A-Za-z0-9._-]{1,128}`,
-        `environment` must be non-empty, at least one service is required,
-        every declared service artifact `digest` (the singular `artifact` and
-        each `artifacts[]` entry) must be `sha256:<64hex>` and `service_id`
-        values must be unique.
+        `environment` must be non-empty, at least one target across
+        `services` and `sites` is required (a `schema_version: 2` delivery
+        may be sites-only), every declared service artifact `digest` (the
+        singular `artifact` and each `artifacts[]` entry) must be
+        `sha256:<64hex>` and `service_id` values must be unique.
+
+        Schema version (0.6.0): `schema_version` absent or 1 is the legacy
+        service-only shape and must not carry `sites`; an unknown
+        `schema_version` answers 400 `dist_delivery_schema_unsupported`.
+        Sites validation answers 400 `dist_delivery_sites_invalid`:
+        duplicate IDs across the shared `services` + `sites` namespace, a
+        `grail` site without `artifact`, a `producer` site with artifact
+        coordinates or with a `producer_service_id` that names no
+        `services[]` member, a site whose `service_id` has no
+        `env_manifest.sites` binding or an ambiguous one, dependency cycles
+        or unknown `depends_on` targets, and values outside the
+        routing/tls/intent/manager/server enums.
+
+        Publisher-side intent verification: an older origin may silently
+        drop unknown JSON fields, so a publisher of a version-2 delivery
+        MUST verify the returned signed payload contains the complete
+        submitted intent including every site; a mismatch
+        (`dist_delivery_intent_mismatch`, publisher-side) blocks the whole
+        plan before any member mutates.
 
         Auth: origin only (403 on a mirror) plus a publish token; a delivery
         spans channels, so any configured publish token is accepted.
@@ -898,9 +942,21 @@ components:
         issued_at: { type: string, format: date-time }
         environment: { type: string, description: Target environment name or selector. }
         env_manifest: { $ref: '#/components/schemas/DeliveryEnvManifest' }
+        schema_version:
+          type: integer
+          description: >
+            Absent means 1 (the legacy service-only shape); 2 enables
+            `sites`. The origin rejects unsupported values
+            (`dist_delivery_schema_unsupported`).
         services:
           type: array
           items: { $ref: '#/components/schemas/DeliveryService' }
+        sites:
+          type: array
+          description: >
+            Present only on `schema_version >= 2`; omitempty — absent on
+            legacy deliveries, byte-stable.
+          items: { $ref: '#/components/schemas/DeliverySite' }
         migrations:
           type: array
           items: { $ref: '#/components/schemas/MigrationIntent' }
@@ -914,6 +970,13 @@ components:
         path: { type: string }
         revision: { type: string }
         digest: { type: string, description: 'sha256:<64hex>' }
+        sites:
+          type: array
+          description: >
+            Normalized resolved environment entries, one per delivered site,
+            signed alongside path/revision/digest; absent on legacy
+            deliveries.
+          items: { $ref: '#/components/schemas/DeliverySiteBinding' }
       required: [path, revision, digest]
 
     DeliveryService:
@@ -997,6 +1060,132 @@ components:
         expect_status: { type: integer }
       required: [kind, target, expect_status]
 
+    DeliverySite:
+      type: object
+      description: >
+        One static website target. `grail` sites deliver a signed archive
+        Cupbearer stages/activates/recovers; `producer` sites reference an
+        output directory the producer service owns — Cupbearer manages panel
+        configuration only, never the content.
+      properties:
+        service_id:
+          type: string
+          description: >
+            Shares the ID namespace with `DeliveryService.service_id`.
+        content_source:
+          type: string
+          enum: [grail, producer]
+        git_repo: { type: string, description: '`grail` source only.' }
+        commit: { type: string, description: '`grail` source only.' }
+        producer_service_id:
+          type: string
+          description: >
+            `producer` source only; must name a `services[]` member of the
+            same delivery.
+        artifact:
+          $ref: '#/components/schemas/DeliveryArtifact'
+          description: >
+            Required when `content_source` is `grail` — platform `static`,
+            resource e.g. `web-dist` — forbidden when `producer`.
+        desired: { $ref: '#/components/schemas/DeliverySiteDesired' }
+        binding:
+          $ref: '#/components/schemas/DeliverySiteBinding'
+          description: >
+            The resolved `env_manifest.sites` entry for this `service_id`.
+      required: [service_id, content_source, desired, binding]
+
+    DeliverySiteDesired:
+      type: object
+      description: The serving state the delivery wants this site to end up in.
+      properties:
+        routing:
+          type: string
+          enum: [static, spa]
+        index: { type: string }
+        redirects:
+          type: array
+          items: { $ref: '#/components/schemas/DeliverySiteRedirect' }
+        probes:
+          type: array
+          items: { $ref: '#/components/schemas/DeliverySiteProbe' }
+        depends_on:
+          type: array
+          items: { type: string }
+          description: Service/site IDs from the same delivery.
+      required: [routing, index, probes]
+
+    DeliverySiteRedirect:
+      type: object
+      properties:
+        from: { type: string, description: Local path only. }
+        to: { type: string, description: Local path only. }
+        status:
+          type: integer
+          enum: [301, 302, 307, 308]
+      required: [from, to, status]
+
+    DeliverySiteProbe:
+      type: object
+      properties:
+        path: { type: string }
+        status: { type: integer }
+        file:
+          type: string
+          description: >
+            Expected file relative to the served root whose bytes the
+            response must match.
+      required: [path, status]
+
+    DeliverySiteBinding:
+      type: object
+      description: One resolved environment site binding, signed inside the delivery.
+      properties:
+        service_id: { type: string }
+        manager:
+          type: string
+          enum: [aapanel, bt]
+        server:
+          type: string
+          enum: [apache]
+          description: >
+            v1 supports Apache 2.4 only; other servers are rejected at
+            preview.
+        install_root:
+          type: string
+          description: >
+            Required for `grail` sites; `producer` sites derive it from the
+            producer's install root plus its declared output — never a
+            second independent root.
+        primary_domain: { type: string }
+        aliases:
+          type: array
+          items: { type: string }
+        tls: { $ref: '#/components/schemas/DeliverySiteTLS' }
+        intent:
+          type: string
+          enum: [present, retire]
+          description: >
+            `retire` pins the previously applied identity and baseline;
+            omission from a delivery is informational, never a removal.
+      required: [service_id, manager, server, primary_domain, tls, intent]
+
+    DeliverySiteTLS:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [http, existing, uploaded]
+        cert_ref:
+          type: string
+          description: >
+            Opaque target-local panel certificate reference for `existing`,
+            or the resulting binding after an `uploaded` installation.
+        redirect_https:
+          type: boolean
+          default: false
+          description: Must be false when `mode` is `http`.
+      required: [mode]
+
     MigrationIntent:
       type: object
       description: One declared data/topology migration the delivery implies.
@@ -1031,7 +1220,14 @@ components:
         required_capabilities:
           type: array
           items: { type: string }
-          description: '`read` | `create` | `modify` | `stop` | `start` | `retire` | `recover`.'
+          description: >
+            `read` | `create` | `modify` | `stop` | `start` | `retire` |
+            `recover`, plus the website vocabulary (0.6.0): `site_read` |
+            `site_create` | `site_bind` | `site_configure` |
+            `site_certificate` | `site_verify` | `site_restore` |
+            `site_adopt` | `site_retire`. A receiver that does not implement
+            a required capability must refuse the whole delivery — never
+            partially execute it.
         verification:
           type: array
           items: { type: string }
@@ -1050,9 +1246,21 @@ components:
         issued_at: { type: string, format: date-time }
         environment: { type: string, description: Target environment name or selector. }
         env_manifest: { $ref: '#/components/schemas/DeliveryEnvManifest' }
+        schema_version:
+          type: integer
+          description: >
+            Absent means 1 (the legacy service-only shape); 2 enables
+            `sites`. The origin rejects unsupported values
+            (`dist_delivery_schema_unsupported`).
         services:
           type: array
           items: { $ref: '#/components/schemas/DeliveryService' }
+        sites:
+          type: array
+          description: >
+            Present only on `schema_version >= 2`; omitempty — absent on
+            legacy deliveries, byte-stable.
+          items: { $ref: '#/components/schemas/DeliverySite' }
         migrations:
           type: array
           items: { $ref: '#/components/schemas/MigrationIntent' }
@@ -1072,6 +1280,12 @@ components:
           type: array
           items: { type: string }
           description: The `service_id` values carried by the delivery, in manifest order.
+        sites:
+          type: array
+          items: { type: string }
+          description: >
+            The site `service_id` values carried by the delivery, in manifest
+            order; omitempty — absent on legacy deliveries.
       required: [delivery_id, seq, issuer, issued_at, environment, services]
 
     DeliveryList:
