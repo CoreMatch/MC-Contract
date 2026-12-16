@@ -231,6 +231,10 @@ In the isolated single-source outage test, pausing Cascade's process left Arena 
 
 The isolated deployment and rollback have not been signed off. An HTTPS check from the development environment rejected the candidate hostname `qd.samuelcheston.com` due to certificate name mismatch; this is not a probe of the staging game listener. No public trust bypass or production enablement was used.
 
+After the isolated Arena server was updated to `352fbf8`, native Join with a rejected desktop session returned HTTP 401 from `/api/rw/approval`; the public directory remained healthy and the authoritative `GW01` roster stayed empty. A second disposable account then signed in through the desktop and tried the first account's unchanged native registration identity. Cascade recorded a binding refusal and `GW01` remained empty. After the copied game generated a fresh native identity, the second account received its own consent prompt and explicit confirmation led to `GW01` membership.
+
+In that session, Arena logged successful desktop logout at 00:16:45 local time on 2026-12-17. `GW01` still contained the player immediately afterward; Cascade logged the end of that registered session at 00:18:20. The departure reason was not established. This verifies that logout did not immediately close the admitted connection, but does not verify post-logout gameplay or refusal of a native reconnect.
+
 ### Reviewed implementation points
 
 - RW-Mod-Injector `8773835` — `InjectorAgent.java::boot`, `Engine.java::systemMessage` and `installer/install.sh`.
