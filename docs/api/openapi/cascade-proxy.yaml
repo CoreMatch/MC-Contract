@@ -603,7 +603,6 @@ paths:
           description: Envelope with `cascade_database_not_configured` (no binding database) or `internal_error` (insert failed)
   /api/rw/lobby-projection:
     get:
-      x-planned: true
       operationId: readRWLobbyProjection
       summary: Read a private projection of the configured default lobby
       description: Level 2 scoped OAuth2 service token, scope rw_lobby_read. No addresses, room codes or member details are exposed. A snapshot of a different backend is not a substitute.
