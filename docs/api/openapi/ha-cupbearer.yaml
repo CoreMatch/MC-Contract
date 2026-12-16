@@ -289,10 +289,9 @@ info:
 
     Since contract 1.23.0 this file registers the static website delivery
     surface of `docs/api/cupbearer-static-sites.md`. The delivery summary and
-    detail gain optional `sites` projections, and the new
-    `/api/v1/deploy/sites*` routes are registered `x-planned` (the
-    implementation lands later; the marker is removed in the same change that
-    lands the handlers). A new `operatorToken` security scheme
+    detail gain optional `sites` projections, and the nine
+    `/api/v1/deploy/sites*` routes have landed in Cupbearer and take part in
+    the bidirectional drift check. A new `operatorToken` security scheme
     (`X-Operator-Token`) separates operator approval of adoption and
     retirement from the CI deploy token — a deploy token, `grail ci all` or
     `--approve` can never satisfy it. Certificate upload is a bounded JSON
@@ -1452,7 +1451,6 @@ paths:
 
   /api/v1/deploy/sites:
     get:
-      x-planned: true
       summary: List the static website inventory
       description: >
         Read-only site inventory: owned, foreign, absent-but-authorized and
@@ -1481,7 +1479,6 @@ paths:
 
   /api/v1/deploy/sites/{site}:
     get:
-      x-planned: true
       summary: Full view of one static website
       description: >
         Full site view: the signed desired intent, the observed panel/vhost
@@ -1512,7 +1509,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/adopt:
     post:
-      x-planned: true
       summary: Derive an adoption plan for an existing panel entry
       description: >
         Read-only comparison of the named existing panel entry (root, run
@@ -1558,7 +1554,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/approve:
     post:
-      x-planned: true
       summary: Operator approval of a pending adoption or retirement plan
       description: >
         Approves a pending adoption or retirement plan. The body carries the
@@ -1605,7 +1600,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/apply:
     post:
-      x-planned: true
       summary: Execute an approved pending site plan
       description: >
         Executes the approved pending site plan (adoption cutover or
@@ -1645,7 +1639,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/certificate:
     post:
-      x-planned: true
       summary: Install an operator-supplied certificate
       description: >
         The body is a bounded JSON payload (≤ 64 KiB). The PEM pair is
@@ -1694,7 +1687,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/rollback:
     post:
-      x-planned: true
       summary: Roll a site back to a previous verified state
       description: >
         `grail` source: restores the previous verified release pointer AND
@@ -1742,7 +1734,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/retire:
     post:
-      x-planned: true
       summary: Derive a retirement plan for an owned site
       description: >
         Derives a retirement plan (identity + dependency verification,
@@ -1794,7 +1785,6 @@ paths:
 
   /api/v1/deploy/sites/{site}/verify:
     post:
-      x-planned: true
       summary: Run the declared probes against the site
       description: >
         Runs the declared probes against a fixed target address with the
