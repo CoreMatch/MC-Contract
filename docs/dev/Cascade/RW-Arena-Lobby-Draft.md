@@ -1,6 +1,6 @@
 # Rusted Warfare 1.15 on Linux — Arena launch and Cascade lobby discovery
 
-**Design draft · 2026-12-16.** Product choices below are agreed. Protocol names, message fields, time limits and recovery mechanics are proposals for validation. This draft registers no routes or error codes and changes no deployed behavior. Promote the interfaces to OpenAPI and register errors before implementing cross-service calls.
+**Design draft · 2026-12-16.** Product choices below are agreed. The planned OpenAPI operations and [private transport v1](RW-Arena-Transport-v1.md) define the implementation interfaces. They do not change deployed behavior until those implementations land.
 
 ## First release
 

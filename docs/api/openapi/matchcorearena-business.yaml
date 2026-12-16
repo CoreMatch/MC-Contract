@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MatchCoreArena Business API
-  version: 1.15.0
+  version: 1.16.0
   description: >
     Unified specification for MatchCoreArena server business interfaces.
     Authentication via HRPAuth OAuth2 Authorization Code + PKCE.
@@ -1851,14 +1851,221 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
 
+  /api/rw/lobbies:
+    get:
+      x-planned: true
+      operationId: readRWLobbies
+      summary: Read the public Cascade lobby snapshot
+      description: Level 0. No credentials or CORS. Empty success is distinct from unavailable status; the response is limited to 64 KiB.
+      security: []
+      responses:
+        '200':
+          description: Fresh snapshot with zero or more eligible lobbies.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RWSuccess'
+                  - properties:
+                      data: { $ref: '#/components/schemas/RWSnapshot' }
+              example:
+                success: true
+                message: ''
+                meta: { request_id: fixture-1 }
+                data:
+                  observed_at: '2026-12-16T08:00:00Z'
+                  expires_at: '2026-12-16T08:00:15Z'
+                  lobbies:
+                    - { id: mca-a, label: CoreMatch, host: lobby.example.invalid, port: 5123, players: 3, capacity: 10, game_version: 176 }
+        '503': { $ref: '#/components/responses/RWError' }
+  /api/rw/approval:
+    post:
+      x-planned: true
+      operationId: approveRWConnection
+      summary: Approve one live Cascade connection
+      description: Level 1 human user only. The authenticated UID determines Core UUID; clients cannot supply it. Approval is bound to the selected lobby, destination, challenge and launch.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RWSelection'
+                - type: object
+                  required: [attempt_id, challenge, launch_id]
+                  properties:
+                    attempt_id: { $ref: '#/components/schemas/RWOpaque' }
+                    challenge: { $ref: '#/components/schemas/RWOpaque' }
+                    launch_id: { $ref: '#/components/schemas/RWOpaque' }
+              unevaluatedProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/RWAcknowledged' }
+        default: { $ref: '#/components/responses/RWError' }
+  /api/rw/bindings/status:
+    post:
+      x-planned: true
+      operationId: readOwnRWBindingAttempt
+      summary: Read the caller's pending or completed binding decision
+      description: Level 1 human user only. A foreign or unknown attempt is not disclosed. Only pending consent exposes the short identity reference, name and lobby.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        $ref: '#/components/requestBodies/RWBindingLookup'
+      responses:
+        '200': { $ref: '#/components/responses/RWBindingState' }
+        default: { $ref: '#/components/responses/RWError' }
+  /api/rw/bindings/decision:
+    post:
+      x-planned: true
+      operationId: decideOwnRWBindingAttempt
+      summary: Confirm or cancel a pending binding
+      description: Level 1 human user only. Repeating the exact decision is idempotent; reversing it conflicts. Confirmation grants no new game connection.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RWBindingLookup'
+                - type: object
+                  required: [decision]
+                  properties:
+                    decision: { type: string, enum: [confirm, cancel] }
+              unevaluatedProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/RWBindingState' }
+        default: { $ref: '#/components/responses/RWError' }
+  /api/rw/service/challenges/register:
+    post:
+      x-planned: true
+      operationId: registerRWChallenge
+      summary: Register a challenge generated for one live TLS socket
+      description: Level 2 scoped OAuth2 service token, scope rw_challenge_register. The verified Cascade principal fixes the deployment. The server stores a digest, applies a 30-second deadline and refuses duplicate attempts and challenges.
+      security: [{ RWServiceBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RWSelection'
+                - $ref: '#/components/schemas/RWChallenge'
+              unevaluatedProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/RWAcknowledged' }
+        default: { $ref: '#/components/responses/RWError' }
+  /api/rw/service/challenges/consume:
+    post:
+      x-planned: true
+      operationId: consumeRWChallenge
+      summary: Atomically consume one approved challenge
+      description: Level 2 scoped OAuth2 service token, scope rw_challenge_consume. Only the originating principal and live connection can consume. Pending returns 202. A successful result is never returned a second time.
+      security: [{ RWServiceBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf: [{ $ref: '#/components/schemas/RWChallenge' }]
+              unevaluatedProperties: false
+      responses:
+        '202': { $ref: '#/components/responses/RWAcknowledged' }
+        '200':
+          description: Verified account and process correlation for this socket only.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RWSuccess'
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [core_uuid, launch_id]
+                        properties:
+                          core_uuid: { type: string, format: uuid }
+                          launch_id: { $ref: '#/components/schemas/RWOpaque' }
+        default: { $ref: '#/components/responses/RWError' }
+  /api/rw/service/bindings/pending:
+    post:
+      x-planned: true
+      operationId: submitRWPendingBinding
+      summary: Submit an unclaimed RW identity observed on a verified connection
+      description: Level 2 scoped OAuth2 service token, scope rw_binding_submit. Account, lobby and launch derive from the consumed attempt. Identical retries do not extend the five-minute consent deadline.
+      security: [{ RWServiceBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RWChallenge'
+                - type: object
+                  required: [game_uuid, game_name]
+                  properties:
+                    game_uuid: { type: string, minLength: 1, maxLength: 255 }
+                    game_name: { type: string, minLength: 1, maxLength: 64 }
+              unevaluatedProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/RWAcknowledged' }
+        default: { $ref: '#/components/responses/RWError' }
 components:
   securitySchemes:
+    RWServiceBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated OAuth2 service bearer with correct recipient audience and configured operation and deployment grants. Human and manage tokens are not accepted.
     BearerAuth:
       type: http
       scheme: bearer
       description: HRPAuth OAuth2 access token
 
+  requestBodies:
+    RWBindingLookup:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf: [{ $ref: '#/components/schemas/RWBindingLookup' }]
+            unevaluatedProperties: false
   responses:
+    RWAcknowledged:
+      description: Operation accepted; empty data object.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/RWSuccess'
+              - properties:
+                  data: { type: object, maxProperties: 0 }
+    RWBindingState:
+      description: The caller's attempt state.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/RWSuccess'
+              - properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [state]
+                    properties:
+                      state: { type: string, enum: [waiting, pending, confirmed, cancelled, expired, conflict] }
+                      expires_at: { type: string, format: date-time }
+                      identity_ref: { type: string, minLength: 1, maxLength: 12 }
+                      game_name: { type: string, minLength: 1, maxLength: 64 }
+                      lobby_label: { type: string, minLength: 1, maxLength: 15 }
+                    if: { properties: { state: { const: pending } } }
+                    then: { required: [expires_at, identity_ref, game_name, lobby_label] }
+    RWError:
+      description: Malformed request (400), missing credentials (401), scope or audience refusal (403), unknown attempt (404), selection or identity conflict (409), expiry (410), or unavailable dependency (503).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RWErrorEnvelope'
+          example: { success: false, message: Refresh required, code: rw_selection_invalid, meta: { request_id: fixture-2 } }
     Error:
       description: Standard error response
       content:
@@ -1867,6 +2074,82 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
 
   schemas:
+    RWOpaque:
+      type: string
+      description: Unpadded base64url encoding of 32 cryptographically random bytes.
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+    RWChallenge:
+      type: object
+      required: [attempt_id, challenge, connection_id]
+      properties:
+        attempt_id: { $ref: '#/components/schemas/RWOpaque' }
+        challenge: { $ref: '#/components/schemas/RWOpaque' }
+        connection_id: { $ref: '#/components/schemas/RWOpaque' }
+    RWBindingLookup:
+      type: object
+      required: [attempt_id, launch_id]
+      properties:
+        attempt_id: { $ref: '#/components/schemas/RWOpaque' }
+        launch_id: { $ref: '#/components/schemas/RWOpaque' }
+    RWSelection:
+      type: object
+      required: [lobby_id, host, port]
+      properties:
+        lobby_id: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+        host: { type: string, format: hostname, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        previous_attempt_id:
+          $ref: '#/components/schemas/RWOpaque'
+          description: Required on a transfer, absent on a new directory selection.
+    RWSnapshot:
+      type: object
+      additionalProperties: false
+      required: [observed_at, expires_at, lobbies]
+      description: UTC timestamps. The oldest included observation sets expiry. IDs, labels and endpoints are unique. Hosts are public DNS names, not IP literals. Active entries have more capacity than players.
+      properties:
+        observed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        lobbies:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, host, port, players, capacity, game_version]
+            properties:
+              id: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+              label:
+                type: string
+                minLength: 1
+                maxLength: 15
+                description: Plain text, also limited to 15 UTF-16 units; no commas, controls, markup, or URL actions.
+              host: { type: string, format: hostname, maxLength: 253 }
+              port: { type: integer, minimum: 1, maximum: 65535 }
+              players: { type: integer, minimum: 0 }
+              capacity: { type: integer, minimum: 1 }
+              game_version: { type: integer, const: 176 }
+    RWSuccess:
+      type: object
+      additionalProperties: false
+      required: [success, message, data, meta]
+      properties:
+        success: { const: true }
+        message: { type: string }
+        data: { type: object }
+        meta: { $ref: '#/components/schemas/RWMeta' }
+    RWErrorEnvelope:
+      type: object
+      required: [success, message, code, meta]
+      properties:
+        success: { const: false }
+        message: { type: string }
+        code: { type: string }
+        meta: { $ref: '#/components/schemas/RWMeta' }
+    RWMeta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string, minLength: 1 }
     # ─── Common ────────────────────────────────────────────────────────────
     Meta:
       type: object
