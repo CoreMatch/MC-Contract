@@ -93,6 +93,7 @@ The following error codes are the stable registry for current Armorial business 
 | `oauth_invalid_client` | Invalid OAuth2 client credentials |
 | `oauth_invalid_grant` | Invalid, expired, or revoked OAuth2 grant/token |
 | `oauth_invalid_scope` | Requested OAuth2 scope is not allowed |
+| `oauth_invalid_target` | Armorial resource-bound token request (400): the required HTTPS resource is missing, malformed, not granted to this client, or unsupported by the grant. |
 | `oauth_unauthorized_client` | Client is not allowed to use this grant type |
 | `oauth_invalid_redirect_uri` | Redirect URI is invalid or not whitelisted |
 | `oauth_unsupported_grant_type` | Unsupported OAuth2 grant type |
