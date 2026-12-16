@@ -22,6 +22,10 @@ independently developed Rusted Warfare backend.
 
 ## Design draft
 
+[RW desktop launch and lobby discovery](RW-Arena-Lobby-Draft.md) covers the
+Linux Arena launch flow, native lobby list and same-port Cascade sign-in.
+The draft includes offline compatibility fixtures and proposed interfaces.
+
 [Relay-style player rooms specification](Cascade-Relay-Rooms-Spec.md)
 defines the approved stock-client flow, scope and delivery checkpoints.
 

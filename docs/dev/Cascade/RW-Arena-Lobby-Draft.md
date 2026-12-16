@@ -1,0 +1,200 @@
+# Rusted Warfare 1.15 on Linux — Arena launch and Cascade lobby discovery
+
+**Design draft · 2026-12-16.** Product choices below are agreed. Protocol names, message fields, time limits and recovery mechanics are proposals for validation. This draft registers no routes or error codes and changes no deployed behavior. Promote the interfaces to OpenAPI and register errors before implementing cross-service calls.
+
+## First release
+
+A signed-in MatchCore Arena desktop user launches a locally installed Linux copy of RW. Opening Multiplayer or choosing Refresh shows only the operator's Cascade public lobbies in the internet list. The player selects a lobby and uses the original Join confirmation. Arena handles account authentication in the background. The first association with an RW identity requires explicit confirmation in Arena. Later connections authenticate automatically. A different account cannot replace an existing association.
+
+| Owner | Scope |
+| --- | --- |
+| Arena desktop | Login, game folder, compatibility check, enhanced launch, plain launch, binding consent and recovery. Require a valid Arena user session for enhanced launch. Keep the original launcher usable independently. |
+| RW desktop adapter | Supply the native internet list, negotiate the enhanced game connection for an eligible selection and report status to the launching Arena instance. Preserve stock templates, sorting, scrolling, confirmation, game simulation and assets. |
+| Arena Server | Publish a public read-only directory of configured lobbies and mediate per-connection authorization using the signed-in account. A directory read grants no access. |
+| Cascade | Serve stock RW and encrypted enhanced sessions on the same public TCP game port. Own the RW binding, admission flow, lobby selection and subsequent routes. |
+| Avalon | Keep existing game identity binding, admission and room semantics. No helper or simulation changes. |
+
+Keep LAN discovery and manual Direct Join independent. Never merge in the official internet list or silently fall back to it. Leave hosting, upstream registration, updates, removals and code lookups alone. Keep the [official short-code and publication hold](Cascade-Avalon-Command-Routing-Draft.md#avalon-configuration-for-external-room-access). Neither the [publication adapter](../../api/openapi/cascade-publication-v1.yaml) nor official UpList registration is required. No room listings, game UI redesign, matchmaking changes, mod installation, Windows build or standalone launcher in this release.
+
+## Launch ownership
+
+| Consideration | Arena desktop, selected | Separate RW launcher, deferred |
+| --- | --- | --- |
+| Player journey | The existing login gate and settings serve both launch and consent. | A separate install needs its own update path and an account or authenticated Arena handoff. |
+| What exists | Wails shell, Go bindings, login, session renewal, settings and Linux builds. Add a local RW launch module, an explicit binding allow-list update, generated bindings and tests. | SamuelClient demonstrates packaging and local delivery. Its instance management and existing receiver launch Minecraft. |
+| Future reuse | Keep game detection, process management and diagnostics behind a local Go interface. | A later shell can reuse this module without changing the directory or authentication protocol. |
+
+Preserve the Minecraft sender, receiver identity, deep links and BedWars flows. A lobby launch does not represent a formed match. Keep networking out of the webview. The Arena Go layer owns all Arena API calls and uses the configured Arena origin. The game only needs a per-launch authenticated local channel to that process and its own Cascade game connection. Limit local operations to this launch, this account and permitted targets. Close the channel on exit. Never expose a generic URL fetch, process runner or token reader.
+
+Reuse the Linux startup work in RW-Mod-Injector with a separate opt-in list and connection feature. The existing command/mod startup path and its log-and-continue failure behavior alone cannot guarantee the selected list. Check the game, supported runtime, adapter and local channel before enabling enhanced launch. Require positive adapter readiness before the game can request an internet list. On incompatibility or failed initialization, stop enhanced launch and offer Retry or Original. Original starts without the adapter. Keep all original files intact and distribute no game binaries.
+
+## Directory proposal
+
+Arena Server maintains a server-side allow-list per deployment. Each entry binds one stable public lobby ID to an approved label, public DNS name and game port, a Cascade deployment, its expected default backend and lobby identity. A lobby ID never migrates to an unrelated destination. More than one row requires distinct usable public entry points. Never generate a row per backend or per room.
+
+1. Collect a minimal private status projection from each configured Cascade. Use health and the fresh snapshot of the same default backend and configured lobby. Check backend identity, snapshot generation and receipt times, occupancy, capacity, lobby readiness and support for enhanced connections. A healthy sibling is insufficient. The existing management room list flattens backend ownership, and the backend status includes internal addresses. Keep both private. A narrow service-authenticated status read is proposed.
+2. Poll independently of player refreshes. Initial test values are a 5 s poll, 15 s maximum observation age and a 5 s total client request budget. Omit stale, unhealthy, full, in-game, ambiguous or disabled lobbies. Keep healthy entries during a partial outage. A valid sample with no open lobbies is an empty success. If no configured source can supply trustworthy status, report unavailability. An explicitly empty configuration returns an empty success.
+3. Serve an anonymous HTTPS read on Arena Server. Proposed operation `GET /api/rw/lobbies` uses the normal business envelope. Return a bounded snapshot containing only public data. Exclude session headers, RW identity, player names, direct room codes, management URLs and server secrets. The launcher's ordinary authenticated API client must omit the bearer on this read. The client can fetch another snapshot on each native refresh while Arena remains running.
+
+Illustrative success, using the first row of the reader fixture below and synthetic timestamps.
+
+```json
+{
+  "success": true,
+  "message": "",
+  "data": {
+    "observed_at": "2026-12-16T08:00:00Z",
+    "expires_at": "2026-12-16T08:00:15Z",
+    "lobbies": [
+      {"id":"mca-a","label":"CoreMatch","host":"lobby.example.invalid","port":5123,"players":3,"capacity":10,"game_version":176}
+    ]
+  },
+  "meta": {"request_id": "fixture-1"}
+}
+```
+
+Use the oldest included observation for the validity window. Validate freshness, supported version, unique IDs and endpoints, public DNS host syntax, port 1–65535, integer counts with `0 <= players < capacity`, and unique short plain-text labels up to 15 UTF-16 units. Reject commas, control characters, markup, URL actions and ambiguous endpoints. Keep a proposed limit of 64 entries and 64 KiB. A malformed response fails as a whole. Bind selection to the validated ID and endpoint, independent of row order. Verify the destination again for authorization.
+
+| Refresh result | Native behavior |
+| --- | --- |
+| Loading | Request asynchronously. Coalesce repeated clicks or discard superseded completions by generation. Never let a closed screen receive a late update. |
+| Valid records | Replace all managed internet rows together. Map the approved values into the stock model using the profile below. Preserve independent LAN records. |
+| Valid empty snapshot | Remove old internet rows. Leave Refresh available. Arena can explain that there are no available lobbies. |
+| Timeout, expired snapshot, invalid data or service failure | Clear stale internet rows and reset Refresh. Show a short retry hint via the stock error surface. If LAN entries mask that surface, use the existing native alert and show details in Arena. No cached or official fallback. |
+| Lobby disappears during confirmation | Reject the expired or changed selection and ask for Refresh. A listing reserves no slot. |
+
+## Connection authorization and binding
+
+The design separates the [launcher](https://yushijinhun.github.io/authlib-injector/zh/启动器技术规范.html) from [Yggdrasil session confirmation](https://yushijinhun.github.io/authlib-injector/zh/Yggdrasil-服务端技术规范.html). Minecraft Java already derives a [shared connection digest](https://minecraft.wiki/w/Java_Edition_protocol/Encryption). RW needs a new connection proof. Use a fresh challenge inside an authenticated TLS session. Arena desktop performs the user approval role of `join`. Cascade verifies the result with Arena Server in the role of `hasJoined`. No Minecraft API, Minecraft profile or Yggdrasil token is involved.
+
+### Returning player
+
+```mermaid
+sequenceDiagram
+    participant G as RW adapter
+    participant D as Arena desktop
+    participant A as Arena Server
+    participant C as Cascade
+    participant V as Avalon
+    G->>D: Multiplayer opened or refreshed
+    D->>A: Public lobby read
+    A-->>D: Public snapshot
+    D-->>G: Validated native list data
+    G->>C: Join selected lobby over TLS on its game port
+    C->>A: Register connection challenge
+    A-->>C: Registered
+    C-->>G: Challenge on this TLS connection
+    G->>D: Challenge and selection context
+    D->>A: Approve with current Arena session
+    C->>A: Consume approval for this connection
+    A-->>C: Verified Core UUID
+    C-->>G: Ready for game frames
+    G->>C: Native preregistration inside TLS
+    C->>V: Existing backend preamble and preregistration
+    V-->>C: Preregistration reply
+    C-->>G: Forward reply
+    G->>C: Native registration inside TLS
+    C->>C: Check observed game UUID against binding
+    C->>V: Complete existing identity bind before forwarding registration
+    V-->>C: Normal lobby traffic
+    C-->>G: Forward on existing TLS connection
+```
+
+1. **Select.** Limit automatic authorization to a validated directory selection and its approved Cascade transfers. An arbitrary Direct Join destination, LAN entry, pasted address or game chat message can never initiate account authorization. Pin the launching account for this process.
+2. **Connect.** The enhanced adapter uses TLS with certificate and hostname verification on the existing Cascade game TCP port. Cascade uses a bounded, buffered protocol selection before the existing RW frame reader. Preserve every byte for stock preregistration. Handle partial reads, timeouts and unknown inputs. Never retry a failed enhanced handshake as plaintext. Keep TLS for the entire enhanced connection. Use a versioned application preface inside TLS and require mutual protocol support. Unsupported configurations stay out of the directory.
+3. **Challenge.** Cascade creates a fresh random opaque challenge for this exact live connection and registers it with Arena Server over an authenticated service channel. Bind it to the authorized Cascade principal, lobby, destination, connection and a short deadline (proposed 30 s). Return the challenge on that same TLS connection. The adapter relays only the challenge and selection context to its launching process.
+4. **Approve.** Arena desktop rechecks the active account and selected destination, then submits the challenge through its existing authenticated Arena HTTPS client. Arena Server resolves the caller's Core UUID against the authenticated UID, using the existing token verification path. Reject service users, account changes, expired login, unknown challenges and audience mismatches. The client cannot supply a trusted user ID. Never pass access or refresh tokens, passwords, TOTP codes or service credentials to RW, the adapter, Cascade, launch arguments, logs or chat.
+5. **Consume.** Cascade requests the result for the exact challenge from Arena Server using its own service identity. Wait for approval within the challenge deadline, then consume once atomically. Signal readiness to the adapter only after success. Only the originating live connection can use the returned subject. On expiry, disconnect, duplicate consumption, uncertain completion or verification failure, close the attempt and start fresh on explicit retry. Do this before opening an Avalon pending session. Keep launch approval independent from the 24-hour game UUID cache.
+6. **Register.** Continue with normal RW preregistration inside TLS. When Cascade observes the actual game UUID at registration, compare the durable binding with the verified Arena Core UUID. A match permits session authentication. Reject a different owner without disclosure or reassignment. Unknown binding state fails closed. Apply the first-use flow below only for a confirmed unclaimed identity. Keep the game UUID and Core UUID distinct. Complete the existing Cascade-to-Avalon identity bind before forwarding registration.
+7. **Navigate.** Preserve the native room chooser, `/rooms`, `/goto`, room admission and existing assignment decisions. The enhanced session must satisfy the same authentication checks in lobby replies, commands, guidance and hosted entry. Use one session-aware identity check throughout. Do not read or populate stock quick-login cache entries as proof of an enhanced session. A prior stock session cannot silently select an Arena account.
+
+### First-use consent
+
+Avalon's [pending session](Cascade-Backend-v1.md) has a five-second identity deadline. A player cannot be expected to review a binding in that window. Proposed recovery uses a separate confirmation followed by a new connection.
+
+- On an unclaimed RW identity, Cascade records a short-lived pending association for the observed game UUID, verified account and deployment. Correlate it with the consumed challenge and launching instance. Close the pending game attempt promptly without forwarding registration or signing in. Arena retrieves only its own pending request and brings the consent screen forward.
+- Show the Arena account, public lobby, RW name and a shortened identity reference. Explain that approval persists the association for that deployment. Offer Confirm and Cancel. No approval on timeout, process exit, dismissal or account switch. No username or IP matching. The RW UUID is a client assertion. Consent links it to the authenticated account without proving device ownership. Never transfer rights from another account.
+- On explicit confirmation, Arena Server communicates the decision to the owning Cascade via the authenticated service channel. Cascade rechecks expiry and account and atomically claims only the still-unclaimed record. Repeated confirmation for the identical pair is idempotent. Competing claims cannot overwrite the winner. Never persist a new association based solely on an RW UUID.
+- After confirmed success, fetch a fresh snapshot and retry the original selection once with fresh authorization if the ID and endpoint are still eligible and unchanged. Otherwise return to Refresh. Recheck the actual RW identity on the new connection. A change, repeated failure or conflicting binding stops automatic retry. A player can always exit to Arena. No automatic account creation or rebinding.
+
+### Reconnect and failure policy
+
+A stock reconnect can open another socket on a configured jump port or return through the main port. Keep existing destinations and selectors under Cascade control. Require TLS support on each allowed enhanced route, including jump listeners. Validate a transfer against the authenticated original Cascade and an approved destination set before following it. Acquire a new connection challenge, retain the original account, and run existing room-ticket and admission checks. Never relay approval to a free-form target. A route with incomplete support must fail visibly without plaintext retry.
+
+Closing Arena, logging out or changing accounts disables new approvals, cancels unconfirmed bindings and invalidates pending launches. The proposed first release allows an already admitted game to finish on its existing socket. A later connection requires the launch account again. Confirmation establishes a durable association, never an indefinite session grant. A stale listing, missing IPC peer, service outage or TLS error cannot trigger password entry in an enhanced game. Plain launch retains its own current sign-in behavior.
+
+### Interfaces to register before implementation
+
+| Surface | Proposed operations and caller |
+| --- | --- |
+| [Arena business API](../../api/openapi/matchcorearena-business.yaml) | Level 0 directory read. Level 1 connection approval, own pending binding status and explicit confirm/cancel. Use the authenticated account, a launch correlation ID and an opaque attempt ID. |
+| Arena service API | Level 2 Cascade challenge registration, one-time confirmation lookup and pending association submission. Scope service identities to deployments and operations. |
+| [Cascade management API](../../api/openapi/cascade-proxy.yaml) | Level 2 private lobby projection and account-scoped binding decision from Arena Server. Do not grant the desktop management access. |
+| Desktop and game transport | Version the private launch channel, TLS application preface, challenge and transition to native RW frames together. Keep the [backend contract](../../api/openapi/cascade-backend-v1.yaml) and stock game packets unchanged. |
+
+For business APIs use the shared response envelope and request correlation, with registered lower-snake-case failures for invalid selection, expired attempt, identity conflict, authorization refusal and dependency outage. Keep tokens out of URLs and diagnostics. Follow the audience restriction and replay guidance in [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html). The internal operations above describe responsibilities only. Final schemas, deadlines and error codes require contract review.
+
+## Desktop compatibility evidence
+
+The Linux desktop installation reports RW 1.15, build 176 and bundles Java 8u131. The local client and Avalon-Helper copies of `game-lib.jar` have SHA-256 `8a550a37e2d8a5430866090d4e7d5892f9010b47f52a5a09350fc66c620deec9`. Treat this as one tested binary, even if another distribution prints the same game version. No game files ship with this design.
+
+- The stock `assets/gui/multiplayerLobby.rml` runs a refresh on show and on Refresh. `Root::refreshServerListRaw` sets the busy label and schedules the load. `Root::displayServerListRaw` uses the existing row template, truncates the host label at 15 and restores the button. Its inline error only renders for an empty list. `Root::clickedServerRow` looks up a stable entry ID before the normal Join confirmation.
+- The original internet request is GET with `action=list`, `game_version` and `game_version_beta`. The client uses two master sources. The [community multiplayer reference](https://rustedwarfare.org/wiki/多人游戏) also describes the merge. Substituting only one response can leave unrelated rows. Changing the shared master configuration would also affect unrelated operations.
+- One logical enhanced refresh should obtain one complete snapshot before any original internet list fan-out. Keep local network discovery separate. No device-wide proxy, DNS override, traffic interception outside the opted-in game process or change to the installed game assets is needed.
+
+### Offline fixture for the stock list reader
+
+This is a local compatibility fixture, independent of the format the directory serves. It contains synthetic addresses and no live players.
+
+```text
+CORRODINGGAMES
+mca-a,,176,lobby.example.invalid,,5123,true,CoreMatch,false,Lobby,skirmish,chat,1.15,false,,3,10,false,mca-a,false,,0
+mca-b,,176,second.example.invalid,,5124,true,CoreMatch B,false,Lobby,skirmish,chat,1.15,false,,3,10,false,mca-b,false,,0
+```
+
+The tested reader looks for the marker in line one and splits subsequent lines on literal commas, preserving empty fields. It skips rows with fewer than 22 fields. Emit exactly 22 for this profile. Quoting does not escape a comma. The positions below are zero-based and describe only the tested lobby profile.
+
+| Positions | Values and intent |
+| --- | --- |
+| 0, 18 | Same stable lobby ID. The reader prefers 18 and falls back to 0 when blank. |
+| 1, 4, 14, 20 | Empty. No link metadata, LAN address or required mod text. |
+| 2, 12 | Internal version `176` and display version `1.15`. |
+| 3, 5 | Public Cascade game host and decimal TCP port. |
+| 6, 8, 13 | Open `true`, game password `false`, LAN `false`. Cascade can still ask for sign-in after connection. |
+| 7, 9, 10, 11 | Short host label, `Lobby`, `skirmish`, `chat`. No map or room name from a private game. |
+| 15, 16 | Current lobby population and capacity. |
+| 17, 19 | Both `false`. Keep the ordinary row flags. |
+| 21 | `0` selects the direct host and port form. No additional master lookup is needed for this row. |
+
+On 2026-12-16 a temporary Java test passed synthetic readers to the unmodified list parser and inspected the resulting queue and join targets in the bundled JVM. It made no connection to a master server or game server.
+
+| Test input | Observed after completion |
+| --- | --- |
+| Both rows above | Two entries, with targets `lobby.example.invalid:5123` and `second.example.invalid:5124`. |
+| Next refresh with only A, changing 3 to 4 | One A at 4/10, B removed. |
+| Header only | Zero rows. The callback can run before stale rows are removed. |
+| A with the last field and its delimiter removed | The 21-field row was skipped. |
+| Bad header followed by A | Reader rejected the response. |
+
+The probe establishes parser and target compatibility. It did not exercise the rendered page, the enhanced network path, game admission or another OS. Do not treat the stock reader's delayed cleanup or partial parsing as atomic validation. Check the entire new snapshot first and explicitly publish the final state on the game UI thread.
+
+## Implementation checkpoints and release evidence
+
+| Checkpoint | Required evidence |
+| --- | --- |
+| 1. Compatibility spike | Reproduce the fixture on the supported Linux build. Prove a native page can show, refresh, sort and select rows without asset edits. Verify the packaged JVM can validate the real certificate chain. Check same-port TLS and stock connections concurrently, fragmented first reads, invalid TLS and shutdown. Resolve packaging or transport incompatibilities before freezing the wire format. |
+| 2. Directory and launch | Verify logged-out launch refusal, signed-in launch, missing game files, unsupported build, failed adapter readiness and ordinary startup. Observe one Arena list read per logical refresh, zero official internet list reads in enhanced mode and unchanged stock behavior in Original. Verify LAN, Direct Join and hosting separately. |
+| 3. Snapshot changes | Test two lobbies, stale sources, asymmetric failures, full/empty states, wrong versions, duplicate IDs, expired selection, malicious labels, slow older responses, page close and retry. Confirm no private addresses, member data, stale rows or permanent busy state. |
+| 4. Account flow | Run first confirmation, cancel, expiry, conflict, concurrent confirmations, repeat login, account switch, stale Redis state, lost responses, replay and wrong-deployment cases. Verify no game registration before authorization and no enhanced grant usable through the original port's plain protocol. Check log and process-argument redaction. |
+| 5. Real admission | Join a Linux client through Cascade to a real Avalon lobby, confirm the account with `/whoami`, navigate to a room and back, reconnect and check the account again. Exercise an unavailable jump target and Arena logout. A sent redirect alone cannot demonstrate arrival. |
+| 6. Rollback | Withdraw the affected lobby, disable enhanced launch, drain enhanced sessions and turn off enhanced negotiation. Verify ordinary launch and existing stock players still work. Preserve confirmed bindings and leave official publication disabled. |
+
+Only the offline reader and join-target evidence above has been exercised for this proposal. No live traffic, account binding, production deployment or desktop UI changes are part of this study.
+
+### Reviewed implementation points
+
+- RW-Mod-Injector `8773835` — `InjectorAgent.java::boot`, `Engine.java::systemMessage` and `installer/install.sh`.
+- MatchCoreArena-Client `5075fa7` — `frontend/src/App.tsx::renderContent`, `main_test.go::TestAppBoundSurfaceIsReadOnly`, `internal/interop/interop.go`. SamuelClient `e1f5539` — `internal/interop/interop.go` and `internal/services/bedwars_launch.go`.
+- MatchCoreArena-Server `289ae1e` — `internal/auth/client.go::LookupTokenUUID` and the [Armorial verification API](../../api/openapi/hrpauth-business.yaml).
+- Cascade `a1d437d` — `internal/backend/directory.go::SnapshotRooms`, `internal/proxy/server.go::handleConnection`, `internal/proxy/session.go::bindRegisteredPlayer`, `restoreAuth`, `activateSignIn`, `internal/proxy/lobby.go::handleLobbyReply` and `internal/proxy/hosted.go::redirectToHosted`.
+- Avalon `b3f1b3a` — `internal/net/gateway/rooms.go::buildSummary` and `internal/net/gateway/control.go`.
