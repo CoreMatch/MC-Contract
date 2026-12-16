@@ -196,7 +196,20 @@ The probe establishes parser and target compatibility. It did not exercise the r
 - **Temporary certificate gate for local development:** The loopback probe generates a private root, intermediate and leaf. The bundled JVM accepts the complete chain only with the root explicitly trusted by that test process. It rejects a wrong hostname, an omitted intermediate, and the same full chain with its untouched default trust store. Use this fixture for local integration; never use its trust settings on a public listener or in a shipped client.
 - **Still open for staging and release:** Validate the intended deployment's full certificate chain against the unchanged bundled JVM trust store, using an approved staging game endpoint and certificate hostname. The loopback result does not establish public trust. Shared interfaces still require contract review.
 
-No live game traffic, account binding, production deployment or product UI changes were exercised by these probes. Checkpoints 2–6 remain unimplemented.
+The initial compatibility probes did not exercise live game traffic, account binding, deployment, or product UI. The implementation and its later local evidence are listed separately below.
+
+### Local implementation evidence
+
+| Checkpoint | Verified locally | Still open |
+| --- | --- | --- |
+| 1 | The shipped adapter completed its startup handshake on the bundled Java 8 runtime. The native build 176 probe exercised refresh, Join, registration interception, redirect source checks, and native retry worker dispatch. | Verify the actual staging listener with the unchanged JVM trust store and both correct and wrong hostnames. |
+| 2 | The desktop Go race suite and frontend build passed. A disposable installation started the shipped adapter through the actual desktop launch command. Original remains available signed out; Enhanced is opt-in. | Observe official-list traffic and exercise each stock game path in a game session. |
+| 3 | Desktop, server, and Cascade Go race suites passed; native fixtures rendered refreshed counts and removed rows, retained LAN, and showed a directory error. | Complete the staged outage and recovery matrix. |
+| 4 | Tests exercised pending-account display without an Arena profile, pinned credentials, cancel and decision reconciliation, retry eligibility and one-shot delivery, and native registration identity capture. Bundled Java TLS fixtures used test certificates and did not enter Avalon. | Verify first binding and the failure matrix against the staged services and deployed data stores. |
+| 5 | Local probes showed native dispatch to a verified transfer path and a separate fresh TLS handshake with native byte handoff. | Prove arrival in real Avalon, room entry and return, `/whoami`, and concurrent stock connections. |
+| 6 | Local Cascade tests exercised suppression when publication is disabled or a required transfer listener is unavailable. | Perform staged withdrawal, drain and negotiation shutdown, then verify retained bindings and uninterrupted stock clients. |
+
+The isolated deployment and rollback have not been signed off. An HTTPS check from the development environment rejected the candidate hostname `qd.samuelcheston.com` due to certificate name mismatch; this is not a probe of the staging game listener. No public trust bypass or production enablement was used.
 
 ### Reviewed implementation points
 
