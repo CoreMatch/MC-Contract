@@ -189,7 +189,13 @@ The probe establishes parser and target compatibility. It did not exercise the r
 | 5. Real admission | Join a Linux client through Cascade to a real Avalon lobby, confirm the account with `/whoami`, navigate to a room and back, reconnect and check the account again. Exercise an unavailable jump target and Arena logout. A sent redirect alone cannot demonstrate arrival. |
 | 6. Rollback | Withdraw the affected lobby, disable enhanced launch, drain enhanced sessions and turn off enhanced negotiation. Verify ordinary launch and existing stock players still work. Preserve confirmed bindings and leave official publication disabled. |
 
-Only the offline reader and join-target evidence above has been exercised for this proposal. No live traffic, account binding, production deployment or desktop UI changes are part of this study.
+### Checkpoint 1 results
+
+- **Native Linux screen:** The test-only injector intercepted the single list loader entry on the tested RW 1.15 build. The original Multiplayer screen displayed two fixture rows, sorted them independently of fixture order, and opened the original Join confirmation for the selected row's host and ID. The original Refresh handler updated the player count, removed the absent row and cleared the busy label. The probe did not submit Join, change game assets or enable the feature in the shipped injector. Reproduce with `bash scripts/probe-arena-list.sh "<game installation>" --ui` in RW-Mod-Injector; omit `--ui` for the offline parser probe.
+- **Loopback transport:** The Cascade test-only listener accepted stock and TLS connections concurrently on one TCP port, including fragmented starts, and preserved the original stock frame bytes. It rejected an invalid TLS hello and an unknown prefix, bounded an incomplete stock header and interrupted incomplete negotiations on shutdown. The bundled Java 8u131 negotiated TLS 1.2 and verified the hostname with a synthetic certificate trusted only by the probe. Reproduce in Cascade with `RW_GAME_DIR="<game installation>" go test -race ./internal/proxy -run '^TestArenaTransportProbe'`.
+- **Still open:** Validate the intended deployment's full certificate chain with the unmodified bundled JVM trust store, using an approved staging game endpoint and certificate hostname. The loopback result does not establish public trust. Complete that check and review the shared interfaces before freezing the wire format or registering routes and errors.
+
+No live game traffic, account binding, production deployment or product UI changes were exercised by these probes. Checkpoints 2–6 remain unimplemented.
 
 ### Reviewed implementation points
 
