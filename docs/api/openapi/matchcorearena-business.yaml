@@ -1879,7 +1879,6 @@ paths:
         '503': { $ref: '#/components/responses/RWError' }
   /api/rw/approval:
     post:
-      x-planned: true
       operationId: approveRWConnection
       summary: Approve one live Cascade connection
       description: Level 1 human user only. The authenticated UID determines Core UUID; clients cannot supply it. Approval is bound to the selected lobby, destination, challenge and launch.
@@ -1903,7 +1902,6 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/bindings/status:
     post:
-      x-planned: true
       operationId: readOwnRWBindingAttempt
       summary: Read the caller's pending or completed binding decision
       description: Level 1 human user only. A foreign or unknown attempt is not disclosed. Only pending consent exposes the short identity reference, name and lobby.
@@ -1915,7 +1913,6 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/bindings/decision:
     post:
-      x-planned: true
       operationId: decideOwnRWBindingAttempt
       summary: Confirm or cancel a pending binding
       description: Level 1 human user only. Repeating the exact decision is idempotent; reversing it conflicts. Confirmation grants no new game connection.
@@ -1937,7 +1934,6 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/challenges/register:
     post:
-      x-planned: true
       operationId: registerRWChallenge
       summary: Register a challenge generated for one live TLS socket
       description: Level 2 scoped OAuth2 service token, scope rw_challenge_register. The verified Cascade principal fixes the deployment. The server stores a digest, applies a 30-second deadline and refuses duplicate attempts and challenges.
@@ -1956,7 +1952,6 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/challenges/consume:
     post:
-      x-planned: true
       operationId: consumeRWChallenge
       summary: Atomically consume one approved challenge
       description: Level 2 scoped OAuth2 service token, scope rw_challenge_consume. Only the originating principal and live connection can consume. Pending returns 202. A successful result is never returned a second time.
@@ -1988,7 +1983,6 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/bindings/pending:
     post:
-      x-planned: true
       operationId: submitRWPendingBinding
       summary: Submit an unclaimed RW identity observed on a verified connection
       description: Level 2 scoped OAuth2 service token, scope rw_binding_submit. Account, lobby and launch derive from the consumed attempt. Identical retries do not extend the five-minute consent deadline.
@@ -2040,6 +2034,10 @@ components:
                   data: { type: object, maxProperties: 0 }
     RWBindingState:
       description: The caller's attempt state.
+      headers:
+        X-Arena-Account-UID:
+          description: Optional on a pending status lookup. The authenticated caller's decimal Arena UID, independent of whether an Arena profile exists. Not returned for other states or decisions.
+          schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
       content:
         application/json:
           schema:

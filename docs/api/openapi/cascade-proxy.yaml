@@ -636,7 +636,6 @@ paths:
         default: { $ref: 'matchcorearena-business.yaml#/components/responses/RWError' }
   /api/rw/bindings/decision:
     post:
-      x-planned: true
       operationId: applyRWBindingDecision
       summary: Apply the verified account's first-use binding decision
       description: Level 2 scoped OAuth2 service token, scope rw_binding_decide. Attempt, account and deadline must match the retained pending association. Repeat of the identical decision returns the same outcome; a competing owner cannot be replaced.
