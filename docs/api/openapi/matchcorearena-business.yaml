@@ -1853,7 +1853,6 @@ paths:
 
   /api/rw/lobbies:
     get:
-      x-planned: true
       operationId: readRWLobbies
       summary: Read the public Cascade lobby snapshot
       description: Level 0. No credentials or CORS. Empty success is distinct from unavailable status; the response is limited to 64 KiB.
