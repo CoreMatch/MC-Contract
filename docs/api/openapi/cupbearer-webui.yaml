@@ -60,14 +60,16 @@ info:
 
     Since contract 1.4.0 the panel gains guarded operator site views and
     server-side forwarding for the Cupbearer 1.23.0 static website surface
-    (`/api/orchestration/sites*`, registered `x-planned` — the implementation
-    lands later and the marker is removed in the same change). Certificate
-    upload streams through the backend without disk buffering, body logging,
-    caching or retries. Operator approval forwarding uses an operator
-    credential held server-side (`cupbearer.operator_token`), never
-    browser-exposed; the forwarding is refused with 503
-    `operator_token_missing` when it is unconfigured. Automation credentials,
-    panel key paths and certificate contents stay out of browser responses.
+    (`/api/orchestration/sites*`; the routes are implemented and the
+    `x-planned` markers are removed). Certificate upload streams through the
+    backend without disk buffering, body logging, caching or retries.
+    Adoption, retirement and approval forwarding use an operator credential
+    held server-side (`cupbearer.operator_token`), never browser-exposed;
+    those routes are refused with 503 `operator_token_missing` when it is
+    unconfigured, and the site list reports the same custody fact as
+    `operator_configured` so the UI gates its controls on the identical
+    check. Automation credentials, panel key paths and certificate contents
+    stay out of browser responses.
 servers:
   - url: /
     description: Cupbearer-WebUI panel (same origin as the panel UI)
@@ -1338,7 +1340,6 @@ paths:
 
   /api/orchestration/sites:
     get:
-      x-planned: true
       summary: List the static website inventory
       description: >
         Forwards `GET /api/v1/deploy/sites`: the read-only site inventory
@@ -1359,7 +1360,6 @@ paths:
 
   /api/orchestration/sites/{site}:
     get:
-      x-planned: true
       summary: Read one site's desired intent, observed state and diff
       description: >
         Forwards `GET /api/v1/deploy/sites/{site}`: the signed desired
@@ -1388,7 +1388,6 @@ paths:
 
   /api/orchestration/sites/{site}/adopt:
     post:
-      x-planned: true
       summary: Derive an adoption plan for an existing panel entry
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/adopt`: a read-only
@@ -1426,14 +1425,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
         '503':
-          description: Orchestration is disabled, or the backend is unreachable
+          description: >
+            Orchestration is disabled, the backend is unreachable, no
+            server-side operator credential is configured
+            (`operator_token_missing`), or no deploy token is configured
+            (`deploy_token_missing`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
   /api/orchestration/sites/{site}/approve:
     post:
-      x-planned: true
       summary: Operator approval of a pending adoption or retirement plan
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/approve`. The panel
@@ -1482,7 +1484,6 @@ paths:
 
   /api/orchestration/sites/{site}/apply:
     post:
-      x-planned: true
       summary: Execute an approved pending site plan
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/apply`: executes the
@@ -1522,7 +1523,6 @@ paths:
 
   /api/orchestration/sites/{site}/certificate:
     post:
-      x-planned: true
       summary: Install an operator-supplied certificate
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/certificate`. The bounded
@@ -1568,7 +1568,6 @@ paths:
 
   /api/orchestration/sites/{site}/rollback:
     post:
-      x-planned: true
       summary: Roll a site back to a previous verified state
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/rollback`. `grail`
@@ -1618,7 +1617,6 @@ paths:
 
   /api/orchestration/sites/{site}/retire:
     post:
-      x-planned: true
       summary: Derive a retirement plan for an owned site
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/retire`: derives a
@@ -1663,14 +1661,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
         '503':
-          description: Orchestration is disabled, or the backend is unreachable
+          description: >
+            Orchestration is disabled, the backend is unreachable, no
+            server-side operator credential is configured
+            (`operator_token_missing`), or no deploy token is configured
+            (`deploy_token_missing`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyErrorEnvelope' }
 
   /api/orchestration/sites/{site}/verify:
     post:
-      x-planned: true
       summary: Run the declared probes against the site
       description: >
         Forwards `POST /api/v1/deploy/sites/{site}/verify`: probes run
@@ -3978,6 +3979,7 @@ components:
           required:
             - count
             - sites
+            - operator_configured
           properties:
             count:
               type: integer
@@ -3985,6 +3987,15 @@ components:
               type: array
               items:
                 $ref: './ha-cupbearer.yaml#/components/schemas/DeploySiteView'
+            operator_configured:
+              type: boolean
+              description: >
+                Whether the panel backend holds a server-side operator
+                credential (`cupbearer.operator_token`). The UI gates the
+                adoption, retirement and approval controls on this fact —
+                the same check the action endpoints enforce with 503
+                `operator_token_missing`. The credential value itself is
+                never returned.
 
     SiteDetailEnvelope:
       type: object
