@@ -651,7 +651,7 @@ paths:
               required: [attempt_id, core_uuid, decision]
               properties:
                 attempt_id: { $ref: 'matchcorearena-business.yaml#/components/schemas/RWOpaque' }
-                core_uuid: { type: string, format: uuid }
+                core_uuid: { $ref: 'matchcorearena-business.yaml#/components/schemas/RWCoreUUID' }
                 decision: { type: string, enum: [confirm, cancel] }
       responses:
         '200':

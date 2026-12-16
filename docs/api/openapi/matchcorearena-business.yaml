@@ -1983,7 +1983,7 @@ paths:
                         additionalProperties: false
                         required: [core_uuid, launch_id]
                         properties:
-                          core_uuid: { type: string, format: uuid }
+                          core_uuid: { $ref: '#/components/schemas/RWCoreUUID' }
                           launch_id: { $ref: '#/components/schemas/RWOpaque' }
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/bindings/pending:
@@ -2073,6 +2073,10 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
 
   schemas:
+    RWCoreUUID:
+      type: string
+      description: The Armorial Core UUID exactly as issued, without hyphens.
+      pattern: '^[a-f0-9]{32}$'
     RWOpaque:
       type: string
       description: Unpadded base64url encoding of 32 cryptographically random bytes.
