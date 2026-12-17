@@ -1,18 +1,19 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
     independent surfaces of the same logical issuer.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
-    Version 0.4.0 adds standalone account operations gated by
+    Standalone account operations are gated by
     standalone_login_v1. Only beginRWAccountLogin accepts a password.
     No operation accepts a Core refresh token, login ticket or service
     identity as a user credential. Keep CoreUser, RWAccount and RWPlayer
     validation separate. A failed check never falls through to another scheme.
+    Version 0.5.0 adds an owner-only managed profile list and reversible deletion.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -364,10 +365,24 @@ paths:
       summary: List the caller's active RW profiles
       description: |
         Level 1 Armorial user. Resolve the human owner with Core.
-        A nonempty list has exactly one default. Empty results create nothing.
+        By default, only active profiles are listed and a nonempty list has exactly
+        one default. The managed view also includes disabled profiles and profiles
+        awaiting permanent deletion. Empty results create nothing.
+      parameters:
+        - in: query
+          name: view
+          schema: { type: string, enum: [managed] }
+          description: Include disabled profiles and unexpired scheduled deletions.
       security: [{ CoreUser: [] }]
       responses:
-        '200': { $ref: '#/components/responses/ProfileList' }
+        '200':
+          description: The active selection list or owner-only managed view.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ActiveProfileList'
+                  - $ref: '#/components/schemas/ManagedProfileList'
         default: { $ref: '#/components/responses/Failure' }
     post:
       operationId: createRWProfile
@@ -390,8 +405,10 @@ paths:
         Level 1 Armorial user. Changes in the request are atomic. Disabling a
         profile revokes its saved logins and all outstanding grants. Restoring
         a profile keeps the same ID and requires a new login. The default
-        must be active. If it is disabled, choose another active profile as
-        the default if one exists. Foreign profiles are treated as absent.
+        must be active. If it is disabled, choose another active profile as the
+        default if one exists. Foreign profiles are treated as absent. A profile
+        awaiting deletion returns 409 rw_profile_deletion_pending and must use
+        the restore operation.
       security: [{ CoreUser: [] }]
       parameters:
         - name: profile_id
@@ -405,6 +422,44 @@ paths:
             schema: { $ref: '#/components/schemas/ProfilePatch' }
       responses:
         '200': { $ref: '#/components/responses/ManagedProfile' }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: scheduleRWProfileDeletion
+      summary: Schedule an owned profile for deletion
+      description: |
+        Level 1 Armorial user. Disable the profile and revoke its game logins
+        and grants immediately. Choose a new default if needed. Repeated requests
+        preserve the deadline. The profile counts toward the limit until the
+        three-day deadline. Afterwards its name and ownership are purged and
+        its identifier remains reserved.
+      security: [{ CoreUser: [] }]
+      parameters:
+        - in: path
+          name: profile_id
+          required: true
+          schema: { $ref: '#/components/schemas/ProfileID' }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfileDeletion' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/profiles/{profile_id}/restore:
+    post:
+      operationId: restoreRWProfile
+      summary: Restore an owned profile within its deletion window
+      description: |
+        Level 1 Armorial user. Restore the original ID and name and retain an
+        existing active default. Revoked credentials remain revoked. Restoring
+        an active profile succeeds. A previously disabled profile can still
+        be re-enabled with PATCH. After the deadline, restore returns 409
+        rw_profile_deletion_expired until the record is purged.
+      security: [{ CoreUser: [] }]
+      parameters:
+        - in: path
+          name: profile_id
+          required: true
+          schema: { $ref: '#/components/schemas/ProfileID' }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfileDeletion' }
+        '409': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/auth/exchange:
     post:
@@ -791,6 +846,48 @@ components:
       properties:
         id: { $ref: '#/components/schemas/ProfileID' }
         name: { $ref: '#/components/schemas/ProfileName' }
+    ActiveProfileList:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [profiles]
+              properties:
+                profiles:
+                  type: array
+                  items:
+                    allOf:
+                      - $ref: '#/components/schemas/Profile'
+                      - required: [is_default]
+                        properties:
+                          is_default: { type: boolean }
+                    unevaluatedProperties: false
+    ManagedProfileList:
+      allOf:
+        - $ref: '#/components/schemas/Success'
+        - properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [profiles]
+              properties:
+                profiles:
+                  type: array
+                  items: { $ref: '#/components/schemas/ManagedProfileRecord' }
+      description: Empty arrays have the same representation in both views.
+    ManagedProfileRecord:
+      allOf:
+        - $ref: '#/components/schemas/Profile'
+        - required: [active, is_default, delete_after]
+          properties:
+            active: { type: boolean }
+            is_default: { type: boolean }
+            delete_after:
+              type: [string, 'null']
+              format: date-time
+      unevaluatedProperties: false
     SelectionFields:
       type: object
       required: [issuer, profile_id, game_version]
@@ -896,24 +993,16 @@ components:
       description: Owner-only selection list.
       content:
         application/json:
+          schema: { $ref: '#/components/schemas/ActiveProfileList' }
+    ManagedProfileDeletion:
+      description: Owner's profile and its deletion deadline, if scheduled.
+      content:
+        application/json:
           schema:
             allOf:
               - $ref: '#/components/schemas/Success'
               - properties:
-                  data:
-                    type: object
-                    additionalProperties: false
-                    required: [profiles]
-                    properties:
-                      profiles:
-                        type: array
-                        items:
-                          allOf:
-                            - $ref: '#/components/schemas/Profile'
-                            - type: object
-                              required: [is_default]
-                              properties:
-                                is_default: { type: boolean }
+                  data: { $ref: '#/components/schemas/ManagedProfileRecord' }
     ManagedProfile:
       description: The profile after the owner's change.
       content:
@@ -965,6 +1054,7 @@ components:
         403 rw_auth_refused for an ineligible or mismatched issuer, launch or profile.
         409 rw_selection_invalid for stale destinations.
         404 rw_profile_unknown for an absent or foreign profile.
+        409 rw_profile_deletion_pending or rw_profile_deletion_expired for deletion conflicts.
         409 rw_profile_limit when the owner has reached the profile limit.
         404 rw_attempt_unknown, 410 rw_attempt_expired or 409 rw_attempt_conflict
         for challenge failures. 503 rw_dependency_unavailable on verifier failure.
@@ -977,5 +1067,5 @@ components:
               success: { const: false }
               message: { type: string }
               code:
-                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_profile_limit, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
+                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_profile_limit, rw_profile_deletion_pending, rw_profile_deletion_expired, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
               meta: { $ref: '#/components/schemas/Meta' }

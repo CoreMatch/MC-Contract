@@ -282,6 +282,8 @@ The following error codes are the stable registry for current Armorial business 
 | `rw_request_invalid` | Gyllir, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
 | `rw_selection_invalid` | Gyllir or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
 | `rw_profile_limit` | Gyllir (409): the account has reached the profile allocation limit. |
+| `rw_profile_deletion_pending` | Gyllir (409): a profile awaiting deletion must be restored before it can be edited. |
+| `rw_profile_deletion_expired` | Gyllir (409): the profile recovery period has elapsed. |
 | `rw_profile_unknown` | Gyllir (404): absent profile or a profile owned by another account. |
 | `rw_attempt_unknown` | Gyllir, Arena RW or Cascade RW (404): unknown attempt or one not owned by the caller. |
 | `rw_attempt_expired` | Gyllir, Arena RW or Cascade RW (410): the attempt deadline has passed; begin a new attempt. |
