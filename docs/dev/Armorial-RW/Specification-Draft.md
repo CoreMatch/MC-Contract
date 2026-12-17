@@ -1,6 +1,14 @@
 # Armorial RW — independent authentication and lobby discovery
 
-**Research draft · 2026-12-17.** Armorial RW is a working name. This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
+**Implementation draft · 2026-12-17.** Armorial RW is a working name. This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
+
+## Implementation status
+
+The independent satellite, Linux agent handoff, Cascade v2 game ingress and Arena provider have working opt-in paths. Cascade advertises its v2 compatibility on scoped lobby projection response headers. Its local `armorial_require_online` policy controls whether offline connections may register. The opt-in identity projection reserves a native ID prefix and scopes the remaining digest to the issuer, deployment and profile with a configured 32-byte key. Keep that key stable within a deployment.
+
+An isolated run without Arena Desktop or Arena Server used the bundled Java 8 build 176 client, the Armorial RW satellite, TLS, Cascade and two genuine Avalon rooms with Helper. Invalid authorization stopped before game main. Native lobby confirmation reached the real room roster with the canonical Unicode profile name and projected ID. The same client completed fresh proofs when moving from GW01 to GW02 and returning to GW01. The roster ID stayed stable. A stock registration replaying that effective ID was refused. Core was represented by an HTTPS fixture during this run. A separate test used two satellite instances with one disposable MariaDB database and verified single-consumer admission and single-winner token rotation. The Arena Go provider reused a login across launches, allocated distinct launch IDs and revoked its saved family using its pinned human bearer.
+
+Open rollout checks include the full real-Core desktop flow, installed keyring persistence across process restart, production trust and service-principal provisioning, hosted-creator privileges and result attribution. The projection remains opt-in while those checks are pending.
 
 ## Confirmed product requirements
 
@@ -166,7 +174,7 @@ Current Cascade forwards the original registration bytes. Projection would chang
 
 ## Contract migration
 
-This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. The [satellite OpenAPI](../../api/openapi/armorial-rw-business.yaml) specifies player authentication, discovery, client join and server challenge routes. No deployed route changes here.
+The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. The [satellite OpenAPI](../../api/openapi/armorial-rw-business.yaml) specifies player authentication, discovery, client join and server challenge routes. No deployed route changes here.
 
 | Existing surface | Destination |
 | --- | --- |

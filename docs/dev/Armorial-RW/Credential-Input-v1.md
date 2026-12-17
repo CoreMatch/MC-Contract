@@ -1,6 +1,6 @@
 # Java agent credential input v1
 
-**Proposed local API, 2026-12-17.** Part of the [Armorial RW draft](Specification-Draft.md#pre-launch-verification). The [JSON Schema](credential-input-v1.schema.json) describes the credential object. The current `arena-enhanced` agent does not implement this input.
+**Local API v1 · 2026-12-17.** Part of the [Armorial RW draft](Specification-Draft.md#pre-launch-verification). The [JSON Schema](credential-input-v1.schema.json) describes the credential object. The Linux build 176 injector implements this input in its `armorial-rw` startup mode.
 
 ## Provider boundary
 
@@ -20,7 +20,7 @@ interface CredentialSource {
 
 ## First provider
 
-Select the new startup mode explicitly. Keep the existing agent argument forms for configuration files and Arena v1 separate. The public configuration identifies the service and input mode. Credentials never appear in JVM arguments, system properties, environment variables, agent configuration, logs or URLs. A launcher may retain them in its protected credential store.
+Select the new startup mode explicitly. Keep the existing agent argument forms for configuration files and Arena v1 separate. The agent argument is `-javaagent:/path/to/rw-mod-injector.jar=armorial-rw=/path/to/rw.properties`. The public properties file contains `api_root=https://rw.example.invalid` and `credential_input=stdin`. Use the pinned desktop Linux build 176 JVM and game JAR. The shipped stream provider uses the Linux descriptor table to verify that stdin is an anonymous pipe. Credentials never appear in JVM arguments, system properties, environment variables, agent configuration, logs or URLs. A launcher may retain them in its protected credential store.
 
 Supply standard input as a private anonymous pipe owned by the launching process. Write a four-byte unsigned big-endian length, then exactly that many UTF-8 JSON bytes and close the writer. The length excludes the prefix. Use a single frame of 1–4096 bytes. Reject a terminal, partial input, timeout, duplicate keys, malformed UTF-8, extra fields, unsupported version or trailing bytes. Bound the read including EOF to five seconds once the stream provider starts. A browser provider would have its own interaction deadline.
 
@@ -61,7 +61,7 @@ Send one frame per process. The initial draft's single-use `ticket` field is ret
 
 1. The provider obtains a new launch ID before spawning the game. It checks the profile and issuer against the token record and the intended account. No launcher login is needed inside the Java agent.
 2. During `premain`, parse the frame and compare the trusted issuer. Send `POST /v1/auth/validate` to the independently configured HTTPS root with `Authorization: Bearer <rw_token>`. The JSON body contains only `issuer`, `profile_id`, `launch_id` and the locally detected `game_version`.
-3. Check the response status, success envelope, issuer, launch, game version, selected profile ID and expiry. Take the canonical name from the service. Require valid hooks and a positive online response before RW main runs. Failure stops online startup. Do not follow redirects, refresh in the agent or silently change modes.
+3. Check the response status, success envelope, issuer, launch, game version, selected profile ID and expiry. Take the canonical name from the service. Require valid hooks and a positive online response before RW main runs. Failure stops online startup. On success the agent emits a fixed readiness line, `[RW-Mod-Injector] Armorial RW ready.`, before game main. Observing this line is optional for external providers. Do not follow redirects, refresh in the agent or silently change modes.
 4. Send the same bearer only to the trusted satellite for `POST /v1/session/join` on each eligible connection. Never send it to Cascade, Avalon, the directory, stock endpoints or an address in game data. Each approval needs its own socket challenge. Repeated validation cannot extend the login or approve a socket.
 5. Discard the in-memory credential at normal exit. Do not invalidate a reusable login merely because a process ended. A failed handoff may revoke the specific launch through the provider. An intentional credential logout invalidates the login.
 
