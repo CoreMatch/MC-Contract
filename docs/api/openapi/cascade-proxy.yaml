@@ -612,10 +612,10 @@ paths:
           description: The current projection. A trustworthy but non-joinable lobby remains an observation.
           headers:
             X-Armorial-RW-Issuer:
-              description: Present on an Armorial RW v2 deployment. Must match the satellite's configured issuer.
+              description: Present on an Gyllir v2 deployment. Must match the satellite's configured issuer.
               schema: { type: string }
             X-Armorial-RW-Verification-Version:
-              description: Present on an Armorial RW v2 deployment. Legacy Arena projections omit this header.
+              description: Present on an Gyllir v2 deployment. Legacy Arena projections omit this header.
               schema: { const: '2' }
           content:
             application/json:

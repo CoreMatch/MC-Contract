@@ -1,6 +1,6 @@
 # Standalone RW sign-in v1
 
-**Planned · 2026-12-17.** The Linux RW Launcher uses one trusted Armorial RW HTTPS API root for authentication and online launch. RW handles Core login, second factors and user token disposal. The launcher can switch between the owner's RW profiles without repeating sign-in. Arena retains its existing integration.
+**Planned · 2026-12-17.** The Linux RW Launcher uses one trusted Gyllir HTTPS API root for authentication and online launch. RW handles Core login, second factors and user token disposal. The launcher can switch between the owner's RW profiles without repeating sign-in. Arena retains its existing integration.
 
 The [RW OpenAPI 0.4.0](../../api/openapi/armorial-rw-business.yaml) defines requests, responses and authentication. All eleven account operations are marked `x-planned`. See the [error registry](../../api/error-codes.md), [Core OpenAPI](../../api/openapi/hrpauth-business.yaml) and [parent specification](Specification-Draft.md). RW-Launcher at `a079eaa` still contacts Core directly. This document specifies the migration and makes no claim of runtime support.
 
@@ -18,7 +18,7 @@ The native Go layer owns network calls and secret state. React submits transient
 ```mermaid
 sequenceDiagram
     participant L as RW Launcher (Go)
-    participant R as Armorial RW
+    participant R as Gyllir
     participant C as Armorial Core
     L->>R: GET metadata and check binding
     L->>R: POST account/login with email, password and fresh client secret

@@ -6,7 +6,7 @@
 #
 # Checks performed:
 #   - Armorial core            vs docs/api/openapi/hrpauth-business.yaml
-#   - Armorial RW              vs docs/api/openapi/armorial-rw-business.yaml
+#   - Gyllir              vs docs/api/openapi/armorial-rw-business.yaml
 #     (private implementation checkout, detected locally or set via ARMORIAL_RW_REPO_DIR)
 #   - HASkinLib               vs docs/api/openapi/haskinlib-business.yaml
 #   - HRPAuth-Yggdrasil-API   vs docs/api/openapi/hrpauth-yggdrasil-business.yaml
@@ -115,7 +115,9 @@ HASKINPROXY_DIR="$(resolve_repo "${HASKINPROXY_REPO_DIR:-}" HASkinProxy HASKINPR
 SDKHANDLER_DIR="$(resolve_repo "${SDKHANDLER_REPO_DIR:-}" HA-WebUI-SDKHandler SDKHANDLER_REPO_DIR)"
 AVALON_DIR="$(resolve_repo "${AVALON_REPO_DIR:-}" Avalon AVALON_REPO_DIR)"
 ARMORIAL_RW_DIR=""
-if [[ -n "${ARMORIAL_RW_REPO_DIR:-}" || -d "$ROOT/../Armorial-RW" || -d "$ROOT/../rw/Armorial-RW" ]]; then
+if [[ -n "${ARMORIAL_RW_REPO_DIR:-}" || -d "$ROOT/../Armorial-Gyllir" || -d "$ROOT/../rw/Armorial-Gyllir" ]]; then
+  ARMORIAL_RW_DIR="$(resolve_repo "${ARMORIAL_RW_REPO_DIR:-}" Armorial-Gyllir ARMORIAL_RW_REPO_DIR)"
+elif [[ -d "$ROOT/../Armorial-RW" || -d "$ROOT/../rw/Armorial-RW" ]]; then
   ARMORIAL_RW_DIR="$(resolve_repo "${ARMORIAL_RW_REPO_DIR:-}" Armorial-RW ARMORIAL_RW_REPO_DIR)"
 fi
 GRAIL_SRC_DIR="$CUPBEARER_DIR/internal/distribution"
@@ -381,7 +383,7 @@ check_set "Armorial" "$tmpdir/hrpauth-routes.txt" "$tmpdir/hrpauth-openapi.txt" 
 check_set "Armorial" "$tmpdir/hrpauth-routes.txt" "$tmpdir/hrpauth-openapi.txt" contract-vs-impl "$tmpdir/hrpauth-tombstones.txt"
 
 # --- HASkinLib ---
-# Armorial RW is private. Public CI checks its OpenAPI validity and can pass
+# Gyllir is private. Public CI checks its OpenAPI validity and can pass
 # a checkout explicitly when a repository-scoped credential is available.
 if [[ -n "$ARMORIAL_RW_DIR" ]]; then
   ARMORIAL_RW_YAML="$ROOT/docs/api/openapi/armorial-rw-business.yaml"
@@ -391,8 +393,8 @@ if [[ -n "$ARMORIAL_RW_DIR" ]]; then
     }
   ' "$ARMORIAL_RW_DIR/internal/satellite/http.go" | sort -u > "$tmpdir/armorial-rw-routes.txt"
   extract_openapi_routes "$ARMORIAL_RW_YAML" > "$tmpdir/armorial-rw-openapi.txt"
-  check_set "Armorial-RW" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" impl-vs-contract
-  check_set "Armorial-RW" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" contract-vs-impl
+  check_set "Gyllir" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" impl-vs-contract
+  check_set "Gyllir" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" contract-vs-impl
 fi
 
 extract_gin_routes "$HASKINLIB_DIR/main.go" > "$tmpdir/haskinlib-routes.txt"

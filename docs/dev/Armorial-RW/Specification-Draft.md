@@ -1,6 +1,6 @@
-# Armorial RW — independent authentication and lobby discovery
+# Gyllir — independent authentication and lobby discovery
 
-**Implementation draft · 2026-12-17.** Armorial RW is a working name. This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
+**Implementation draft · 2026-12-17.** This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
 
 ## Implementation status
 
@@ -45,7 +45,7 @@ Open rollout checks include interactive Arena sign-in with the packaged desktop,
 | Participant | Responsibility |
 | --- | --- |
 | [Armorial Core](../../api/openapi/hrpauth-business.yaml) | Account login, second factors, OAuth authorization, account status and service credentials. |
-| Armorial RW satellite | Publish service metadata and the trusted directory. Authenticate launches, resolve the online player, arbitrate connection proofs and revoke sessions. Own its database, expiry workers and API lifecycle. |
+| Gyllir satellite | Publish service metadata and the trusted directory. Authenticate launches, resolve the online player, arbitrate connection proofs and revoke sessions. Own its database, expiry workers and API lifecycle. |
 | [Standalone launcher](Standalone-Login-v1.md) | Sign in through RW, keep RW account credentials in Go, select a profile and hand off a game launch. |
 | RW injector | Implement the client protocol inside the opted-in game process. Fetch metadata and list, check destinations, complete the client half of the proof and adapt native registration. |
 | Cascade | Implement the server half as a native Go integration. Verify the player through its own configured satellite, enforce admission and route the player. No Java agent is required on the proxy. |
@@ -97,7 +97,7 @@ Borrow the selected profile, reusable access token, client token, refresh, valid
 
 | Value | Holder and lifetime |
 | --- | --- |
-| Armorial user access token | Arena uses it to list profiles, exchange and revoke. In standalone sign-in only RW handles the transient Core user tokens and immediately requests access revocation after verification. Send it only to a first-party Armorial RW API root or Core relay explicitly trusted for this account. Never derive that trust from a lobby, arbitrary injector setting or metadata alone. |
+| Armorial user access token | Arena uses it to list profiles, exchange and revoke. In standalone sign-in only RW handles the transient Core user tokens and immediately requests access revocation after verification. Send it only to a first-party Gyllir API root or Core relay explicitly trusted for this account. Never derive that trust from a lobby, arbitrary injector setting or metadata alone. |
 | `account_token` | Standalone RW bearer for one account session. Defaults to 15 days. Only explicit renewal before expiry restarts the clock. |
 | `account_client_token` | Independent launcher secret per standalone login. Required for challenge completion, account renewal and logout. Never sent to the game. |
 | `rw_token` | Reusable RW bearer for one issuer, owner, selected profile and supported build. The launcher may save it across starts. The injector holds it in memory for online validation and joins. |
@@ -131,7 +131,7 @@ This is a proposed change to Arena's current single-origin network policy. Use a
 ```mermaid
 sequenceDiagram
     participant L as Arena login client
-    participant S as Armorial RW
+    participant S as Gyllir
     participant C as Armorial Core
     participant I as RW injector
     participant G as Cascade
@@ -171,7 +171,7 @@ sequenceDiagram
 
 ## Connection proof
 
-Retain the bounded framing and same-port TLS behavior of [transport v1](../Cascade/RW-Arena-Transport-v1.md). Use [Armorial RW socket transport v2](Socket-Transport-v2.md) for the new semantics. Neither side may reinterpret legacy frames as new proof.
+Retain the bounded framing and same-port TLS behavior of [transport v1](../Cascade/RW-Arena-Transport-v1.md). Use [Gyllir socket transport v2](Socket-Transport-v2.md) for the new semantics. Neither side may reinterpret legacy frames as new proof.
 
 1. The injector verifies the selected host's certificate and DNS name. Cascade checks the actual listener, version, deployment and route. Each party uses its own trusted satellite configuration.
 2. Cascade creates a fresh attempt and challenge for that live TLS socket. It registers a digest and the exact destination through its authenticated service channel. Bind the attempt to the verified principal and a 30 s deadline. Reveal the challenge only on that socket.

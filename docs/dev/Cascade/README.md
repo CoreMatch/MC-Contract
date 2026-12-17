@@ -22,7 +22,7 @@ independently developed Rusted Warfare backend.
 
 ## Design draft
 
-[Armorial RW authentication and discovery](../Armorial-RW/Specification-Draft.md)
+[Gyllir authentication and discovery](../Armorial-RW/Specification-Draft.md)
 proposes a launcher-independent successor to the Arena integration. It covers
 same-service verification, offline peers and the trusted Cascade lobby list.
 

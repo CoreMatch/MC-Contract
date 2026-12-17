@@ -1,6 +1,6 @@
 # Java agent credential input v1
 
-**Local API v1 · 2026-12-17.** Part of the [Armorial RW draft](Specification-Draft.md#pre-launch-verification). The [JSON Schema](credential-input-v1.schema.json) describes the credential object. The Linux build 176 injector implements this input in its `armorial-rw` startup mode.
+**Local API v1 · 2026-12-17.** Part of the [Gyllir draft](Specification-Draft.md#pre-launch-verification). The [JSON Schema](credential-input-v1.schema.json) describes the credential object. The Linux build 176 injector implements this input in its `armorial-rw` startup mode.
 
 ## Provider boundary
 

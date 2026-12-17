@@ -279,16 +279,16 @@ The following error codes are the stable registry for current Armorial business 
 | `rw_login_restart` | Planned RW sign-in (410). The challenge is unknown, expired, consumed or invalidated. Start a new login without replaying a factor. |
 | `rw_factor_unsupported` | Planned RW sign-in (403). After successful password verification, none of the required methods can be completed by this provider. Preserve Core policy. |
 | `rw_login_rate_limited` | Planned RW sign-in (429). An attempt or email resend limit applies. Honor the Retry-After delay in seconds. |
-| `rw_request_invalid` | Armorial RW, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
-| `rw_selection_invalid` | Armorial RW or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
-| `rw_profile_limit` | Armorial RW (409): the account has reached the profile allocation limit. |
-| `rw_profile_unknown` | Armorial RW (404): absent profile or a profile owned by another account. |
-| `rw_attempt_unknown` | Armorial RW, Arena RW or Cascade RW (404): unknown attempt or one not owned by the caller. |
-| `rw_attempt_expired` | Armorial RW, Arena RW or Cascade RW (410): the attempt deadline has passed; begin a new attempt. |
-| `rw_attempt_conflict` | Armorial RW, Arena RW or Cascade RW (409): duplicate registration, consumed grant or incompatible transition. Never reuse a consumed grant. |
+| `rw_request_invalid` | Gyllir, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
+| `rw_selection_invalid` | Gyllir or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
+| `rw_profile_limit` | Gyllir (409): the account has reached the profile allocation limit. |
+| `rw_profile_unknown` | Gyllir (404): absent profile or a profile owned by another account. |
+| `rw_attempt_unknown` | Gyllir, Arena RW or Cascade RW (404): unknown attempt or one not owned by the caller. |
+| `rw_attempt_expired` | Gyllir, Arena RW or Cascade RW (410): the attempt deadline has passed; begin a new attempt. |
+| `rw_attempt_conflict` | Gyllir, Arena RW or Cascade RW (409): duplicate registration, consumed grant or incompatible transition. Never reuse a consumed grant. |
 | `rw_identity_conflict` | Arena RW or Cascade RW (409): another account owns the RW identity; ownership is not disclosed. |
-| `rw_auth_refused` | Armorial RW, Arena RW or Cascade RW (401/403): credential, audience, scope, deployment, launch, profile or human account check failed. |
-| `rw_dependency_unavailable` | Armorial RW, Arena RW or Cascade RW (503): status or authorization could not be established. No stale or unauthenticated fallback. |
+| `rw_auth_refused` | Gyllir, Arena RW or Cascade RW (401/403): credential, audience, scope, deployment, launch, profile or human account check failed. |
+| `rw_dependency_unavailable` | Gyllir, Arena RW or Cascade RW (503): status or authorization could not be established. No stale or unauthenticated fallback. |
 
 HA-Cupbearer i18n companion convention (contract 1.16.0, additive only):
 every legacy human-readable (Chinese) field is preserved verbatim; stable
