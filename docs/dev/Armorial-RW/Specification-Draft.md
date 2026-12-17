@@ -68,7 +68,7 @@ Follow the account and character split in [Armorial-Ygg](../../api/openapi/hrpau
 
 ## Pre-launch verification
 
-The first delivery boundary is a credential provider contract. External programs can supply credentials without an Arena process. A browser provider can later produce the same input before RW main runs. Neither path puts a login screen, account store or dependency on a particular shell into the game protocol.
+The first delivery boundary is the [Java agent credential input API](Credential-Input-v1.md). External programs can supply credentials without an Arena process. A browser provider can later produce the same input before RW main runs. Neither path puts a login screen, account store or dependency on a particular shell into the game protocol.
 
 ### Proposed open handoff
 
