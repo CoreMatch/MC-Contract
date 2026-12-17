@@ -8,7 +8,7 @@ info:
     independent surfaces of the same logical issuer.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
-    Version 0.4.0 adds planned standalone account operations gated by
+    Version 0.4.0 adds standalone account operations gated by
     standalone_login_v1. Only beginRWAccountLogin accepts a password.
     No operation accepts a Core refresh token, login ticket or service
     identity as a user credential. Keep CoreUser, RWAccount and RWPlayer
@@ -23,7 +23,7 @@ paths:
       description: |
         Level 0. The issuer is an opaque identifier. Clients use their
         independently configured root. Advertise standalone_login_v1 only
-        when the planned account operations are supported across replicas.
+        when the account operations are supported across replicas.
       responses:
         '200':
           description: Public metadata.
@@ -150,7 +150,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/login:
     post:
-      x-planned: true
       operationId: beginRWAccountLogin
       summary: Sign in through the trusted RW satellite
       description: |
@@ -182,7 +181,6 @@ paths:
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account/login/email:
     post:
-      x-planned: true
       operationId: sendRWAccountEmailCode
       summary: Request a code for an offered email factor
       description: |
@@ -203,7 +201,6 @@ paths:
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account/login/verify:
     post:
-      x-planned: true
       operationId: completeRWAccountLogin
       summary: Complete one offered second factor
       description: |
@@ -223,7 +220,6 @@ paths:
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account:
     get:
-      x-planned: true
       operationId: readRWAccountSession
       summary: Check the current login and restore the account display
       description: |
@@ -245,7 +241,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/refresh:
     post:
-      x-planned: true
       operationId: rotateRWAccountSession
       summary: Rotate an unexpired RW account bearer
       description: |
@@ -264,7 +259,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/logout:
     post:
-      x-planned: true
       operationId: logoutRWAccountSession
       summary: Revoke this RW account session and all its descendants
       description: |
@@ -286,7 +280,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/profiles:
     get:
-      x-planned: true
       operationId: listRWAccountProfiles
       summary: List active profiles for a standalone account session
       description: Level 1 RW account. Same owner and default rules as listOwnRWProfiles. An empty list is valid.
@@ -295,7 +288,6 @@ paths:
         '200': { $ref: '#/components/responses/ProfileList' }
         default: { $ref: '#/components/responses/Failure' }
     post:
-      x-planned: true
       operationId: createRWAccountProfile
       summary: Create a profile under the verified session owner
       description: Level 1 RW account. Same first-profile default and 32-profile limit as createRWProfile.
@@ -310,7 +302,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/profiles/{profile_id}:
     patch:
-      x-planned: true
       operationId: updateRWAccountProfile
       summary: Manage one profile under the verified session owner
       description: |
@@ -332,7 +323,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/exchange:
     post:
-      x-planned: true
       operationId: exchangeRWAccountForPlayer
       summary: Issue a profile login bound to this RW account session
       description: |
@@ -352,7 +342,6 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/revoke:
     post:
-      x-planned: true
       operationId: revokeRWAccountChild
       summary: Cancel one descendant launch or profile login
       description: |
