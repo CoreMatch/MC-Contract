@@ -177,7 +177,7 @@ paths:
     post:
       operationId: createRWProfile
       summary: Create a new independent profile for the caller
-      description: Level 1 Armorial user. The first active profile becomes the default.
+      description: Level 1 Armorial user. The first active profile becomes the default. An account can hold up to 32 profiles.
       security: [{ CoreUser: [] }]
       requestBody:
         required: true
@@ -597,6 +597,7 @@ components:
         403 rw_auth_refused for an ineligible or mismatched issuer, launch or profile.
         409 rw_selection_invalid for stale destinations.
         404 rw_profile_unknown for an absent or foreign profile.
+        409 rw_profile_limit when the owner has reached the profile limit.
         404 rw_attempt_unknown, 410 rw_attempt_expired or 409 rw_attempt_conflict
         for challenge failures. 503 rw_dependency_unavailable on verifier failure.
       content:
@@ -608,5 +609,5 @@ components:
               success: { const: false }
               message: { type: string }
               code:
-                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
+                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_profile_limit, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
               meta: { $ref: '#/components/schemas/Meta' }

@@ -278,6 +278,7 @@ The following error codes are the stable registry for current Armorial business 
 
 | `rw_request_invalid` | Armorial RW, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
 | `rw_selection_invalid` | Armorial RW or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
+| `rw_profile_limit` | Armorial RW (409): the account has reached the profile allocation limit. |
 | `rw_profile_unknown` | Armorial RW (404): absent profile or a profile owned by another account. |
 | `rw_attempt_unknown` | Armorial RW, Arena RW or Cascade RW (404): unknown attempt or one not owned by the caller. |
 | `rw_attempt_expired` | Armorial RW, Arena RW or Cascade RW (410): the attempt deadline has passed; begin a new attempt. |

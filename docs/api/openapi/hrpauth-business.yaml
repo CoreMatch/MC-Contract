@@ -28,7 +28,7 @@ info:
     and the existing Manage Token retain their ops access. Core enables
     scopes by listing their names in `oauth2.enforced_ops_scopes`:
     `ops.token.verify` (verify token), `ops.credentials.verify` (verify
-    credentials), `ops.users.read` (lookup and existence), `ops.users.claim`
+    credentials), `ops.users.read`, `ops.rw.accounts.read` (lookup and existence), `ops.users.claim`
     (claim), `ops.migrations.read` and `ops.migrations.rollback` (migration
     journal), `ops.presence.key` (presence key issuance), and
     `ops.sdk.read` and `ops.sdk.write` (SDK package operations).
@@ -1528,6 +1528,28 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /internal/rw/account-status:
+    post:
+      summary: Check active eligibility of a delegated RW account
+      description: >-
+        Level 2. Requires a dedicated non-super Core service bearer with
+        ops.rw.accounts.read. Absent and pending-deletion accounts return
+        active false. No account details are returned.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uuid]
+              properties:
+                uuid: { type: string, pattern: '^[0-9a-f]{32}$' }
+      responses:
+        '200':
+          description: Unified response with a boolean data.active.
+        '403': { $ref: '#/components/responses/Error' }
   /internal/verify-token:
     post:
       summary: Resolve an OAuth2 access token (internal, service-to-service)
