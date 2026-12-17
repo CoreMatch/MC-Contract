@@ -61,9 +61,21 @@ Send one frame per process. The initial draft's single-use `ticket` field is ret
 
 1. The provider obtains a new launch ID before spawning the game. It checks the profile and issuer against the token record and the intended account. No launcher login is needed inside the Java agent.
 2. During `premain`, parse the frame and compare the trusted issuer. Send `POST /v1/auth/validate` to the independently configured HTTPS root with `Authorization: Bearer <rw_token>`. The JSON body contains only `issuer`, `profile_id`, `launch_id` and the locally detected `game_version`.
-3. Check the response status, success envelope, issuer, launch, game version, selected profile ID and expiry. Take the canonical name from the service. Require valid hooks and a positive online response before RW main runs. Failure stops online startup. On success the agent emits a fixed readiness line, `[RW-Mod-Injector] Armorial RW ready.`, before game main. Observing this line is optional for external providers. Do not follow redirects, refresh in the agent or silently change modes.
+3. Check the response status, success envelope, issuer, launch, game version, selected profile ID and expiry. Take the canonical name from the service. Require a positive online response, [isolated profile preferences](#isolated-profile-preferences) and valid hooks before RW main runs. Failure stops online startup. On success the agent emits a fixed readiness line, `[RW-Mod-Injector] Armorial RW ready.`, before game main. Observing this line is optional for external providers. Do not follow redirects, refresh in the agent or silently change modes.
 4. Send the same bearer only to the trusted satellite for `POST /v1/session/join` on each eligible connection. Never send it to Cascade, Avalon, the directory, stock endpoints or an address in game data. Each approval needs its own socket challenge. Repeated validation cannot extend the login or approve a socket.
 5. Discard the in-memory credential at normal exit. Do not invalidate a reusable login merely because a process ended. A failed handoff may revoke the specific launch through the provider. An intentional credential logout invalidates the login.
+
+## Isolated profile preferences
+
+**Target behavior for the next agent build.** Keep the v1 launch frame and validation response unchanged. All credential providers use the same sequence.
+
+1. During `premain`, finish the online validation above before touching preferences. Take the canonical name and UUID from `data.selected_profile`. Never accept a locally supplied replacement identity.
+2. Select an isolated preferences file per installation, trusted issuer and selected profile ID. Keep the path stable across renames. On first use inherit ordinary settings and key bindings from the installation when available. A clean installation may start from defaults. Direct both RW reads and subsequent saves to the isolated file, including after a crash or profile switch. Never swap out the Original file, even temporarily.
+3. Check the RW `[settings]` fields `lastNetworkPlayerName` and `networkClientId`. Write the canonical name and the same 128-bit profile UUID in lowercase hyphenated form. Preserve unrelated preferences and key bindings. Apply the native escaping rules. If values already match, avoid rewriting. Otherwise update atomically and verify by reading back. Stop before readiness and game main on validation, parsing, isolation or write failure.
+4. Install the build-specific settings hooks before readiness. Ensure the engine uses the selected values after loading, on save and when computing its first registration digest. Keep `networkClientIdMachineKey` handling local. A machine change must not cause a new random client UUID for this online profile. Leave `networkServerId` under stock server control. Never write credentials to preferences or send machine keys to the issuer.
+5. Signal readiness and let RW main proceed. The native client ID remains an input to the game's registration digest. Only a successful connection proof authorizes the server's verified identity projection.
+
+An isolated Linux build 176 test used synthetic preferences and the bundled JVM. The engine loaded the supplied name and UUID. Calling `j.ad.Z()` with a stale machine key replaced the UUID, while the matching-key case preserved it. This checks engine behavior only. Agent acceptance must additionally cover the running game.
 
 ## Conformance cases
 
@@ -78,3 +90,6 @@ Send one frame per process. The initial draft's single-use `ticket` field is ret
 | Same bearer in two sequential launches | Each provider invocation allocates a distinct launch ID. Prior challenges and transfers stay bound to the original launch. |
 | External provider exits after writing | The agent can list, join and reconnect until expiry or revocation. |
 | Future browser provider returns the same object | Identical validation and join behavior without a pipe. |
+| Original launch after normal exit or a crash | Original preferences remain byte-identical after online use. Original launch retains the previous identity. |
+| First use, rename, switch from P to Q and back, or change machine | Before readiness verify the selected name and UUID. At first connection verify native digest inputs, displayed name, server registration and roster. Preserve unrelated settings and keep profiles isolated. |
+| Invalid validation response, corrupt or unwritable profile preferences, or unavailable hook | No readiness line and no RW main. A rejected validation leaves all preferences untouched. |

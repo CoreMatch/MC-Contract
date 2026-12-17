@@ -133,7 +133,7 @@ Follow [standalone sign-in v1](Standalone-Login-v1.md) for the login sequence, a
 3. **Obtain a login.** Look up the protected credential store by trusted service root, issuer, Armorial account, profile ID and build. On a cache miss, generate a fresh `client_token` and automatically call `POST /v1/auth/exchange` with the Armorial user bearer, issuer, selected profile ID, build and client token. Require matching issuer, profile, build and valid deadlines. Save the returned RW login and the client token together. A cached login for another account or profile is never a fallback. If secure persistence is unavailable, use memory only.
 4. **Reuse or rotate.** Use a current cached bearer directly. For an expired but refreshable login, call `POST /v1/auth/refresh` once with the old RW bearer and matching client token. Check the same token ID, issuer, profile and build before atomically replacing the cache. Past the refresh deadline, discard the stale entry and exchange with the active Armorial session. On refusal or unknown rotation outcome, stop this attempt and reconcile the saved login before retrying. Never bypass explicit logout or a disabled account via a background exchange.
 5. **Start.** Call `POST /v1/auth/launch` with the RW bearer and launcher input. This verifies the account and profile online and returns a fresh launch ID. Recheck the pinned Arena session before spawning and writing the private frame. Cancel an obsolete launch on account change, logout or spawn failure. Pass only the fields defined by the agent API. Remember a successful selection by profile ID under the owning account and issuer.
-6. **Validate.** The injector validates the same bearer and launch over HTTPS before RW main. It then talks directly to the satellite. Neither Arena Server nor a resident launcher participates in list refresh, join approval or verification. A browser provider can run the same flow before game main without an external launcher.
+6. **Validate.** The injector validates the same bearer and launch over HTTPS before RW main. It checks [isolated profile preferences](Credential-Input-v1.md#isolated-profile-preferences) before readiness and then talks directly to the satellite. Neither Arena Server nor a resident launcher participates in list refresh, join approval or verification. A browser provider can run the same flow before game main without an external launcher.
 
 This is a proposed change to Arena's current single-origin network policy. Use an explicitly provisioned Armorial trust relationship for the Go client. Keep all credentials out of the webview. If an arbitrary third-party service is configured, do not forward the Arena session. A separate provider can supply that service's own login.
 
@@ -169,6 +169,7 @@ sequenceDiagram
     L->>I: RW token and launch context on private stream
     I->>S: Validate RW bearer for this launch
     S-->>I: Verified profile and expiry
+    I->>I: Check isolated name and UUID, install hooks, then start RW main
     Note over L,I: External login client may exit
     I->>S: Refresh public list
     S-->>I: Trusted lobbies
