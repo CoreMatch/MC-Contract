@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
   title: Armorial RW
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
     independent surfaces of the same logical issuer.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
-    No operation accepts a Core refresh token, login ticket, password or service
-    identity as a user credential.
+    Version 0.4.0 adds planned standalone account operations gated by
+    standalone_login_v1. Only beginRWAccountLogin accepts a password.
+    No operation accepts a Core refresh token, login ticket or service
+    identity as a user credential. Keep CoreUser, RWAccount and RWPlayer
+    validation separate. A failed check never falls through to another scheme.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -17,7 +20,10 @@ paths:
     get:
       operationId: readRWMetadata
       summary: Read public capabilities of the configured HTTPS root
-      description: Level 0. The issuer is an opaque identifier. Clients use their independently configured root.
+      description: |
+        Level 0. The issuer is an opaque identifier. Clients use their
+        independently configured root. Advertise standalone_login_v1 only
+        when the planned account operations are supported across replicas.
       responses:
         '200':
           description: Public metadata.
@@ -142,6 +148,227 @@ paths:
                   - properties:
                       data: { type: object, maxProperties: 0 }
         default: { $ref: '#/components/responses/Failure' }
+  /v1/account/login:
+    post:
+      x-planned: true
+      operationId: beginRWAccountLogin
+      summary: Sign in through the trusted RW satellite
+      description: |
+        Level 0. Reject Authorization. Require standalone_login_v1 in metadata.
+        Accept email and password only here. Use Core's first-party login and
+        factor policy. Return either an RW challenge or a new RW account session.
+        Never return a Core ticket, bearer, refresh token or identity record.
+        Do not replay the request after an uncertain outcome.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountLogin' }
+      responses:
+        '200':
+          description: Exactly one sign-in result, selected by data.state.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/FactorChallenge'
+                          - $ref: '#/components/schemas/AccountGrant'
+        '429': { $ref: '#/components/responses/LoginThrottled' }
+        default: { $ref: '#/components/responses/LoginFailure' }
+  /v1/account/login/email:
+    post:
+      x-planned: true
+      operationId: sendRWAccountEmailCode
+      summary: Request a code for an offered email factor
+      description: |
+        Level 0 with a live RW challenge and matching account client secret.
+        Reject Authorization and arbitrary recipient addresses. Require email
+        in the stored offer. Sending a code never extends the challenge.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeInput'
+              unevaluatedProperties: false
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        '429': { $ref: '#/components/responses/LoginThrottled' }
+        default: { $ref: '#/components/responses/LoginFailure' }
+  /v1/account/login/verify:
+    post:
+      x-planned: true
+      operationId: completeRWAccountLogin
+      summary: Complete one offered second factor
+      description: |
+        Level 0 with a live RW challenge and matching account client secret.
+        Reject Authorization. Serialize attempts across replicas. Consume the
+        challenge on success or ambiguous upstream completion. Only a confirmed
+        incorrect value may be retried within the attempt and time limits.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactorInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AccountIssued' }
+        '429': { $ref: '#/components/responses/LoginThrottled' }
+        default: { $ref: '#/components/responses/LoginFailure' }
+  /v1/account:
+    get:
+      x-planned: true
+      operationId: readRWAccountSession
+      summary: Check the current login and restore the account display
+      description: |
+        Level 1 RW account. Recheck the live session and Core eligibility.
+        Return no secrets. Neither validation nor profile activity extends expiry.
+      security: [{ RWAccount: [] }]
+      responses:
+        '200':
+          description: Current RW account and session identifiers and exclusive expiry.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/AccountInfo'
+                        unevaluatedProperties: false
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/refresh:
+    post:
+      x-planned: true
+      operationId: rotateRWAccountSession
+      summary: Rotate an unexpired RW account bearer
+      description: |
+        Level 1 RW account plus its account_client_token. Recheck eligibility.
+        One atomic winner per generation. Keep account_id and session_id, issue
+        a different bearer and restart the configured lifetime (default 15 days).
+        No automatic retry, role switch, child renewal or game invalidation.
+      security: [{ RWAccount: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountProof' }
+      responses:
+        '200': { $ref: '#/components/responses/AccountIssued' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/logout:
+    post:
+      x-planned: true
+      operationId: logoutRWAccountSession
+      summary: Revoke this RW account session and all its descendants
+      description: |
+        Level 1 RW account plus its account_client_token. Accept the current
+        generation or its immediate predecessor for revocation only. Check the
+        issuer, session ID and client secret. Serialize with issuance and rotation.
+        Include all profile families, launches and pending approvals from this
+        session. Leave other sessions and Core exchanges intact. Repeat logout
+        of a revoked or expired session returns the same acknowledgement.
+        Local revocation needs no positive Core status check.
+      security: [{ RWAccount: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountProof' }
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/profiles:
+    get:
+      x-planned: true
+      operationId: listRWAccountProfiles
+      summary: List active profiles for a standalone account session
+      description: Level 1 RW account. Same owner and default rules as listOwnRWProfiles. An empty list is valid.
+      security: [{ RWAccount: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/ProfileList' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      x-planned: true
+      operationId: createRWAccountProfile
+      summary: Create a profile under the verified session owner
+      description: Level 1 RW account. Same first-profile default and 32-profile limit as createRWProfile.
+      security: [{ RWAccount: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProfile' }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfile' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/profiles/{profile_id}:
+    patch:
+      x-planned: true
+      operationId: updateRWAccountProfile
+      summary: Manage one profile under the verified session owner
+      description: |
+        Level 1 RW account. Apply updateRWProfile semantics. Disabling a
+        profile affects that profile across providers and sessions.
+      security: [{ RWAccount: [] }]
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ProfileID' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfilePatch' }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfile' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/exchange:
+    post:
+      x-planned: true
+      operationId: exchangeRWAccountForPlayer
+      summary: Issue a profile login bound to this RW account session
+      description: |
+        Level 1 RW account. Check session, active owner, issuer, profile
+        ownership and build. Create one independent family with a fresh
+        client_token distinct from account_client_token. Freeze its deadline
+        at the parent expiry observed on issuance. Both profile deadlines,
+        even after rotation, are bounded by that ceiling. Never retry blindly.
+      security: [{ RWAccount: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LauncherInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Issued' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/account/revoke:
+    post:
+      x-planned: true
+      operationId: revokeRWAccountChild
+      summary: Cancel one descendant launch or profile login
+      description: |
+        Level 1 RW account. Scope resolution to this session. A token_id
+        revokes the entire descendant family. A launch_id revokes only that
+        launch. Cancel affected pending approvals. A missing, foreign or
+        already revoked target returns the same acknowledgement.
+      security: [{ RWAccount: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RevokeInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
   /v1/profiles:
     get:
       operationId: listOwnRWProfiles
@@ -215,6 +442,9 @@ paths:
       operationId: refreshRWToken
       summary: Rotate a cached login for the same profile
       description: |
+        Standalone families retain their parent session and original deadline
+        ceiling on rotation. All uses through socket consumption check both.
+        CoreUser exchanges keep their existing lifetime rules.
         Level 1 delegated RW player plus matching launcher client_token.
         Only this operation accepts an expired bearer within refresh_until.
         Recheck account, profile, issuer, client token and revocation. Atomically
@@ -338,6 +568,11 @@ paths:
         default: { $ref: '#/components/responses/Failure' }
 components:
   securitySchemes:
+    RWAccount:
+      type: http
+      scheme: bearer
+      bearerFormat: rwa1
+      description: Standalone RW account session. Excluded from profile bearer, Core user and service operations.
     CoreUser:
       type: http
       scheme: bearer
@@ -351,6 +586,109 @@ components:
       scheme: bearer
       description: Dedicated resource-bound Core OAuth2 service token with the required operation scope and verified client ID.
   schemas:
+    AccountClientToken:
+      $ref: '#/components/schemas/Opaque32'
+      writeOnly: true
+      description: Fresh launcher secret per account login, independent of all profile client tokens.
+    AccountLogin:
+      type: object
+      additionalProperties: false
+      required: [issuer, email, password, account_client_token]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        email: { type: string, format: email, minLength: 1, maxLength: 254 }
+        password: { type: string, minLength: 1, writeOnly: true }
+        account_client_token: { $ref: '#/components/schemas/AccountClientToken' }
+    ChallengeToken:
+      type: string
+      pattern: '^rwc1[.][A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+      minLength: 48
+      maxLength: 48
+      description: RW-only challenge handle with 32 independent random bytes. Never a Core ticket.
+    Factor:
+      type: string
+      enum: [totp, email, recovery_key]
+    FactorChallenge:
+      type: object
+      additionalProperties: false
+      required: [state, issuer, challenge_token, factors, expires_at]
+      properties:
+        state: { const: factor_required }
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        challenge_token: { $ref: '#/components/schemas/ChallengeToken' }
+        factors:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          items: { $ref: '#/components/schemas/Factor' }
+        expires_at: { type: string, format: date-time }
+    ChallengeInput:
+      type: object
+      required: [issuer, challenge_token, account_client_token]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        challenge_token: { $ref: '#/components/schemas/ChallengeToken' }
+        account_client_token: { $ref: '#/components/schemas/AccountClientToken' }
+    FactorInput:
+      allOf:
+        - $ref: '#/components/schemas/ChallengeInput'
+        - type: object
+          required: [factor, value]
+          properties:
+            factor: { $ref: '#/components/schemas/Factor' }
+            value: { type: string, minLength: 1, writeOnly: true }
+          if:
+            properties:
+              factor: { const: totp }
+          then:
+            properties:
+              value: { pattern: '^[0-9]{6}$', maxLength: 6 }
+      unevaluatedProperties: false
+    AccountInfo:
+      type: object
+      required: [issuer, account_id, display_name, session_id, expires_at]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        account_id:
+          $ref: '#/components/schemas/Opaque32'
+          description: Stable private owner reference within one issuer. Independent of Core UUID and all profile IDs.
+        display_name: { type: string, minLength: 1, description: Account display label from login. Never a verified player name. }
+        session_id:
+          $ref: '#/components/schemas/Opaque32'
+          description: Fresh public identifier per login, stable through rotation. Grants no authority.
+        expires_at: { type: string, format: date-time, description: Exclusive UTC account deadline. }
+    AccountGrant:
+      allOf:
+        - $ref: '#/components/schemas/AccountInfo'
+        - type: object
+          required: [state, account_token]
+          properties:
+            state: { const: signed_in }
+            account_token:
+              type: string
+              pattern: '^rwa1[.][A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+              minLength: 48
+              maxLength: 48
+              description: Private bearer with 32 fresh random bytes. Only for RW account operations.
+      unevaluatedProperties: false
+    AccountProof:
+      type: object
+      additionalProperties: false
+      required: [issuer, session_id, account_client_token]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        session_id: { $ref: '#/components/schemas/Opaque32' }
+        account_client_token: { $ref: '#/components/schemas/AccountClientToken' }
+    LoginError:
+      type: object
+      additionalProperties: false
+      required: [success, message, code, meta]
+      properties:
+        success: { const: false }
+        message: { type: string }
+        code:
+          enum: [rw_request_invalid, rw_auth_refused, rw_login_restart, rw_factor_unsupported, rw_login_rate_limited, rw_dependency_unavailable]
+        meta: { $ref: '#/components/schemas/Meta' }
     CreateProfile:
       type: object
       additionalProperties: false
@@ -528,6 +866,43 @@ components:
         data: { type: object }
         meta: { $ref: '#/components/schemas/Meta' }
   responses:
+    AccountIssued:
+      description: New RW account bearer returned only on successful login or explicit rotation.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data: { $ref: '#/components/schemas/AccountGrant' }
+    LoginThrottled:
+      description: Wait at least the indicated number of seconds. Do not extend the challenge.
+      headers:
+        Retry-After:
+          required: true
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/LoginError'
+              - properties:
+                  code: { const: rw_login_rate_limited }
+    LoginFailure:
+      description: |
+        400 rw_request_invalid for malformed input. 401 rw_auth_refused for
+        incorrect credentials or a rejected factor. 403 rw_auth_refused for
+        policy or issuer mismatch, or rw_factor_unsupported if the offer has
+        no supported method. 410 rw_login_restart for an unusable challenge.
+        503 rw_dependency_unavailable for unavailable or ambiguous upstream
+        outcomes. Discard pending state on 410 or 503.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoginError'
+            not:
+              properties:
+                code: { const: rw_login_rate_limited }
     ProfileList:
       description: Owner-only selection list.
       content:
