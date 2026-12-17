@@ -48,6 +48,17 @@ paths:
         configured source is unavailable, return 503 rw_dependency_unavailable.
         Observations are refreshed independently of requests. Expiry is
         exclusive and no later than the oldest included observation plus 15 s.
+        Without a view query, return only explicitly enabled Enhanced lobbies
+        for existing clients. A server advertising normal_lobbies_v1 also
+        supports the all view. Normal lobbies use the stock game protocol and
+        never accept a Gyllir socket proof. A server manager opts each lobby in
+        to Enhanced mode. An Enhanced lobby without compatible verification
+        is omitted.
+      parameters:
+        - in: query
+          name: view
+          description: Request both normal and Enhanced lobbies.
+          schema: { type: string, enum: [all] }
       responses:
         '200':
           description: Fresh public snapshot, which can be empty.
@@ -804,7 +815,10 @@ components:
         players: { type: integer, minimum: 0, maximum: 2147483647 }
         capacity: { type: integer, minimum: 1, maximum: 2147483647 }
         game_version: { const: 176 }
-        verification_version: { const: 2 }
+        verification_version:
+          type: integer
+          enum: [0, 2]
+          description: 0 uses stock game networking. 2 requires Enhanced socket verification.
     LobbyID:
       type: string
       pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
