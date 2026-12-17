@@ -1,6 +1,6 @@
 # Gyllir — independent authentication and lobby discovery
 
-**Implementation draft · 2026-12-17.** This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
+**Implementation draft · 2026-12-18.** This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
 
 ## Implementation status
 
@@ -29,12 +29,15 @@ Open rollout checks include interactive Arena sign-in with the packaged desktop,
 - First expose a source-independent credential input API to the Java agent. The target supports both externally supplied credentials and browser sign-in. Neither product is a prerequisite for defining the handoff.
 - An Armorial account can own multiple independent RW profiles. Use one selected profile per online launch.
 - The satellite reports verification. Each game server decides whether to admit offline players and how to handle local accounts, commands, reconnects and permissions.
-- Replace the internet list with trusted Cascade lobbies. Choose rooms after entering a lobby.
+- Both peers participate in the same Gyllir network. Gyllir owns its internet list, publication, and short codes independently of official RW services. The first release accepts only Cascade publishers. List lobbies and public rooms. Keep private rooms invitation-only.
+- The agent applies the selected profile to isolated RW preferences before game main. Preserve the Original installation's preferences.
+
+The following matrix describes verification at the compatibility boundary. Only two peers using the same issuer can participate together in Gyllir. A stock client using a separate Cascade lobby prompt remains outside that network. Never select a compatibility path automatically when a Gyllir operation fails.
 
 | Client | Game server | Result for this connection |
 | --- | --- | --- |
 | Service A | Service A, both checks succeed | Verified online player and server. Admission still depends on room policy. |
-| Service A | Service B | Offline relative to each other, even if both use the same Core. No cross-service lookup. |
+| Service A | Service B | Reject the Gyllir attempt even if the services share Core. No cross-service lookup. |
 | Stock or no user session | Service A | Offline player. A stored binding or chat login cannot assert online verification. |
 | Service A | Stock | Offline server. Keep online credentials and role data private. |
 | Stock | Stock | Ordinary RW. |
@@ -62,13 +65,26 @@ The client never selects an authority supplied by a game server. The server neve
 
 ### Trusted internet list
 
+This section describes the existing lobby-only view. See the next section for the new directory requirements.
+
 Use the current [private lobby projection](../../api/openapi/cascade-proxy.yaml) with a satellite-owned allow-list of Cascade principals, deployments, default backends, lobby IDs and public endpoints. Poll independently of players. Start with the existing 5 s poll and 15 s freshness limit. Filter stale, full, unhealthy, disabled, incompatible and in-game sources. Retain healthy peers during partial failure. Distinguish a trustworthy empty list from losing every configured source.
 
 Serve an anonymous snapshot with observation and expiry times and at most 64 rows in 64 KiB. Include stable lobby ID, label, host, port, occupancy, capacity, game build and verification protocol version. Exclude players, room codes, account data and private addresses. Keep the existing 15 UTF-16 unit label limit. Version any new fields because the installed clients validate the current schema.
 
-The injector refreshes on native Multiplayer open and Refresh. Apply only the latest result on the UI thread. Clear managed rows on failure, preserve independent LAN rows, and recheck the selected ID, exact endpoint and mode at confirmation. Normal is the default for each lobby source. A server manager must explicitly set the source's `enhanced` option and provision Cascade verification to publish it as Enhanced. Clients supporting `normal_lobbies_v1` request `view=all` and use the stock game connection for normal rows. The original directory view continues to list only Enhanced-compatible rows. Never merge the official internet list or use it on outage. Keep room selection, invitations, assignments and transfers inside Cascade. A listing neither proves login nor reserves a seat.
+The injector refreshes on native Multiplayer open and Refresh. Apply only the latest result on the UI thread. Clear managed rows on failure, preserve independent LAN rows, and recheck the selected ID, exact endpoint and mode at confirmation. Normal is the default for each lobby source. A server manager must explicitly set the source's `enhanced` option and provision Cascade verification to publish it as Enhanced. Clients supporting `normal_lobbies_v1` request `view=all` and use the stock game connection for normal rows. The original directory view continues to list only Enhanced-compatible rows. Never merge the official internet list or use it on outage. A listing neither proves login nor reserves a seat.
 
-Keep discovery separate from authentication. For the first version, offer the online path for an exact trusted directory selection or a verified transfer. Ordinary LAN and manual Direct Join retain stock behavior. A future private server could enroll with the same issuer without publishing a lobby. That requires an authenticated endpoint lookup before an online Direct Join. Pasting an address alone must never trigger account authorization.
+### Gyllir directory and invitations
+
+The [independent authority decision](https://github.com/CoreMatch/Armorial-Gyllir/blob/main/knowledge/0001-independent-rw-authority.md) supersedes the earlier list-only approach. The following requirements govern the next directory revision. The current [v1 lobby response](../../api/openapi/armorial-rw-business.yaml#/components/schemas/DirectorySnapshot) and [v2 socket frames](Socket-Transport-v2.md) remain unchanged. Specify new operations and versioned fields before deployment.
+
+1. **Register.** Authenticate each Cascade deployment and restrict publication to its authorized public endpoints. Bind a listing to the issuer, publisher, destination and exact lobby or room instance. Never expose backend addresses, reservation IDs, player data or handoff tickets. Treat registration and permission to verify players separately.
+2. **Allocate.** Gyllir issues one active code per registered destination across all participating Cascade deployments. Preserve the current one-letter and four-digit input convention, ignoring case and surrounding whitespace. A retry for the same instance returns its active code. A publisher cannot choose a code. Use a bounded renewable lease, withdraw closed instances and prevent stale resolutions from selecting a replacement. An outage cannot create a second namespace. Fail operations requiring Gyllir when it is unavailable.
+3. **Publish.** List participating lobbies and public rooms. For delegated rooms respect [external access and exact binding](../Cascade/Cascade-Backend-v1.md#exact-room-binding-for-publication). Disable both paths for disabled rooms. A new [player room](../Cascade/Cascade-Relay-Rooms-Spec.md) becomes eligible for an invitation after confirmed creator admission. Keep it unlisted until the host publishes it. Changing visibility preserves its active code. Never leak private rows through browsing, search or pagination.
+4. **Join.** Resolve short codes from native Multiplayer → Direct Join at the configured issuer before the stock Relay expansion runs. Revalidate the destination, instance, mode and joinability on selection. A public row and its code must reach the same destination. Cascade checks current authorization and Avalon checks admission. A code grants no seat, host rights or verification. Reject stale, unknown, full, withdrawn or mismatched destinations explicitly. Never redirect to another room, the default lobby or an official service. Preserve LAN and literal host and port input independently of code lookup. An address alone cannot authorize an account.
+5. **Display.** Show the active invitation to every modified client in the room, including guests, in the upper-right native battleroom information area. Preserve map and game details. Clear the code on departure, expiry, withdrawal or room change. For stock clients send a private message on admission and retain code entry in the Cascade lobby. This compatibility path uses the same active invitation. Stock Direct Join cannot resolve a Gyllir code.
+6. **Isolate.** Gyllir mode must make zero requests to official RW services, including DNS lookups for Relay expansion. Keep unsupported operations local or return an explicit error. Apply this to normal operation, errors and retries. Keep Original launch separate. The [stock publication adapter](../../api/openapi/cascade-publication-v1.yaml) describes a different deployment path. A Gyllir lease must never claim official stock lookup compatibility.
+
+The build 176 Direct Join popup calls `Root.joinServerFromPopup`. The stock connector expands a bare code such as `A1234` to an official Relay host before dialing. The battleroom calls `Multiplayer.refreshUI` to write `j.ad.at()` into `infoDiv`. In an isolated bundled-JVM probe only the combination of local server and Relay flags rendered the supplied Relay message. Render the code alongside the original text without sending a become-server packet, changing host authority or treating chat as a trusted code source.
 
 ## RW profiles
 
@@ -222,11 +238,12 @@ The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [C
 | Profile selection | Use profiles P and Q of one owner on the same installation. Changing the default leaves P active. Substituting Q in a P launch fails. Starting Q separately yields Q. A renamed P on a second device keeps its ID. Disabling P blocks P without affecting Q. |
 | Server autonomy | With identical offline results, one server admits a local player and another refuses. Neither receives a verified profile. Local login does not change the satellite verdict. |
 | Session replay | Wrong destination, stale launch, second socket, foreign principal, duplicate consumer, expired challenge, lost consume response and logout during admission cannot produce another online grant. |
-| Native UI | No official list requests on enhanced refresh. Test empty, partial outage, all sources unavailable, stale confirmation and LAN coexistence. Native Host and unrelated master actions retain stock behavior. |
+| Native UI | Capture DNS and network traffic from startup through shutdown. Exercise refresh, Host, diagnostics, manual input, a Relay-shaped code, unknown code and outage. Observe zero official RW traffic. Check LAN coexistence and unchanged Original launch. |
+| Invitations | Race two Cascade publishers, repeat registration after a lost response, publish a private room, withdraw it, reuse its engine slot and replay the stale selection. Confirm exact roster membership via list and code. Check all modified clients, stock private messages, and clearing on transfer. |
 | Real room | Check the effective ID and name through registration, gateway, Helper, Avalon roster and permissions. Change computer, switch accounts on one computer, reuse a nickname and present the same native ID offline. No seat, ban, score or privilege may cross identities. |
 | Withdrawal | Check that existing play survives directory withdrawal, new admission stops, credentials stay separated and historical records survive rollback. |
 
-Further candidates after the first release include a player-visible session list with revocation, an issuer and verification indicator outside editable names, compatibility diagnostics, and scoped participant references for match results. Publishing player-hosted rooms, official master replacement beyond `list`, automatic LAN discovery and a second launcher product are separate projects.
+Further candidates after the first release include a player-visible session list with revocation, an issuer and verification indicator outside editable names, compatibility diagnostics, and scoped participant references for match results. Automatic LAN discovery and a second launcher product remain separate projects.
 
 ## Evidence behind the split
 
@@ -245,9 +262,9 @@ An offline probe on 2026-12-17 called the original digest helper in the bundled 
 | Stock master action | Build 176 worker | Proposed treatment |
 | --- | --- | --- |
 | `list` | `j.q` | Replace the internet refresh before the two master requests fan out. Populate native rows with one complete snapshot. |
-| `get` | `j.ab` | Leave stock lookup alone. Directory rows carry an approved destination and require no master lookup. |
-| `add`, `update`, `remove` | `j.y`, `j.aa`, `j.z` | Keep native hosting separate. None grants a trusted listing. |
-| `self_info`, `error_report` | `j.p`, `j.v` | Leave stock behavior alone. Keep service secrets and online identity out of stock diagnostics. |
+| `get` | `j.ab` | Resolve invitations through Gyllir only. Suppress official lookup and Relay expansion. |
+| `add`, `update`, `remove` | `j.y`, `j.aa`, `j.z` | Only authorized Cascade deployments publish to Gyllir. Keep local hosting off official services. |
+| `self_info`, `error_report` | `j.p`, `j.v` | Suppress official address queries and reporting. Keep diagnostics local and redact identity and credentials. |
 
 ### Where the current design couples components
 
