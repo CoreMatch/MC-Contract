@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
-  title: Armorial RW player authentication
-  version: 0.2.0
+  title: Armorial RW
+  version: 0.3.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
-    HTTPS API root. Only the player token and client join operations are covered
-    here. Public discovery and server-side challenge operations are separate.
+    HTTPS API root. Discovery, player credentials and server proofs are
+    independent surfaces of the same logical issuer.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
     No operation accepts a Core refresh token, login ticket, password or service
@@ -13,6 +13,135 @@ info:
 servers:
   - url: https://rw.example.invalid
 paths:
+  /v1/metadata:
+    get:
+      operationId: readRWMetadata
+      summary: Read public capabilities of the configured HTTPS root
+      description: Level 0. The issuer is an opaque identifier. Clients use their independently configured root.
+      responses:
+        '200':
+          description: Public metadata.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/ServiceMetadata' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/lobbies:
+    get:
+      operationId: listRWLobbies
+      summary: Read the trusted lobby snapshot
+      description: |
+        Level 0. Return a versioned snapshot with at most 64 entries and a
+        total response body of at most 64 KiB. Filter unhealthy, disabled,
+        incompatible, stale, full and in-game sources. With at least one
+        trustworthy observation, an empty list is a valid result. If every
+        configured source is unavailable, return 503 rw_dependency_unavailable.
+        Observations are refreshed independently of requests. Expiry is
+        exclusive and no later than the oldest included observation plus 15 s.
+      responses:
+        '200':
+          description: Fresh public snapshot, which can be empty.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DirectorySnapshot' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/challenges/register:
+    post:
+      operationId: registerRWSocketChallenge
+      summary: Bind a fresh challenge digest to one Cascade socket
+      description: |
+        Level 2. Verify a Core service bearer for the configured RW resource,
+        the rw_challenge_register scope and the allow-listed client identity.
+        Match the principal, deployment and route to the configured destination.
+        The initial destination must be currently listed. A transfer additionally
+        requires a consumed predecessor bound to the same deployment and principal
+        and a currently authorized route. Allocate a 30 s exclusive deadline.
+        Attempt IDs are single use. Never disclose the challenge or a player.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SocketProof'
+                - type: object
+                  required: [lobby_id, host, port]
+                  properties:
+                    lobby_id: { $ref: '#/components/schemas/LobbyID' }
+                    host: { $ref: '#/components/schemas/LobbyHost' }
+                    port: { $ref: '#/components/schemas/Port' }
+                    previous_attempt_id: { $ref: '#/components/schemas/Opaque32' }
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: The challenge has been registered.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [expires_at]
+                        properties:
+                          expires_at: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/challenges/consume:
+    post:
+      operationId: consumeRWSocketApproval
+      summary: Consume one approved socket proof as the originating server
+      description: |
+        Level 2. Verify a Core service bearer for the configured RW resource,
+        the rw_challenge_consume scope and the original allow-listed client.
+        Match deployment, attempt and digest. Recheck the account, launch,
+        token and profile at consumption. Return a profile only on the first
+        successful atomic consume. The profile cannot authorize a second socket.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SocketProof'
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: Consumed. The profile belongs to this attempt.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [issuer, selected_profile]
+                        properties:
+                          issuer: { $ref: '#/components/schemas/Issuer' }
+                          selected_profile:
+                            $ref: '#/components/schemas/Profile'
+                            unevaluatedProperties: false
+        '202':
+          description: Awaiting client approval. The original challenge deadline is unchanged.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object, maxProperties: 0 }
+        default: { $ref: '#/components/responses/Failure' }
   /v1/profiles:
     get:
       operationId: listOwnRWProfiles
@@ -44,6 +173,55 @@ paths:
                                   required: [is_default]
                                   properties:
                                     is_default: { type: boolean }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: createRWProfile
+      summary: Create a new independent profile for the caller
+      description: Level 1 Armorial user. The first active profile becomes the default.
+      security: [{ CoreUser: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { $ref: '#/components/schemas/ProfileName' }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfile' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/profiles/{profile_id}:
+    patch:
+      operationId: updateRWProfile
+      summary: Rename, disable, restore or make one of the caller's profiles the default
+      description: |
+        Level 1 Armorial user. Changes in the request are atomic. Disabling a
+        profile revokes its saved logins and all outstanding grants. Restoring
+        a profile keeps the same ID and requires a new login. The default
+        must be active. If it is disabled, choose another active profile as
+        the default if one exists. Foreign profiles are treated as absent.
+      security: [{ CoreUser: [] }]
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ProfileID' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { $ref: '#/components/schemas/ProfileName' }
+                active: { type: boolean }
+                make_default: { const: true }
+      responses:
+        '200': { $ref: '#/components/responses/ManagedProfile' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/auth/exchange:
     post:
@@ -209,7 +387,77 @@ components:
       type: http
       scheme: bearer
       description: Opaque RW login token scoped to this issuer, build and profile. Never an Armorial Core bearer.
+    CascadeService:
+      type: http
+      scheme: bearer
+      description: Dedicated resource-bound Core OAuth2 service token with the required operation scope and verified client ID.
   schemas:
+    SocketProof:
+      type: object
+      required: [deployment_id, attempt_id, challenge_digest]
+      properties:
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        attempt_id: { $ref: '#/components/schemas/Opaque32' }
+        challenge_digest:
+          $ref: '#/components/schemas/Opaque32'
+          description: SHA-256 of the decoded 32 challenge bytes, encoded as canonical base64url without padding.
+    ServiceMetadata:
+      type: object
+      additionalProperties: false
+      required: [issuer, display_name, game_versions, verification_versions, capabilities, directory_max_age_seconds]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        game_versions: { type: array, items: { type: integer, minimum: 1 }, minItems: 1, uniqueItems: true }
+        verification_versions: { type: array, items: { type: integer, minimum: 1 }, minItems: 1, uniqueItems: true }
+        capabilities: { type: array, items: { type: string }, uniqueItems: true }
+        directory_max_age_seconds: { type: integer, minimum: 1, maximum: 15 }
+    DirectorySnapshot:
+      type: object
+      additionalProperties: false
+      required: [schema_version, observed_at, expires_at, lobbies]
+      properties:
+        schema_version: { const: 1 }
+        observed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        lobbies:
+          type: array
+          maxItems: 64
+          items: { $ref: '#/components/schemas/Lobby' }
+    Lobby:
+      type: object
+      additionalProperties: false
+      required: [id, label, host, port, players, capacity, game_version, verification_version]
+      properties:
+        id: { $ref: '#/components/schemas/LobbyID' }
+        label:
+          type: string
+          minLength: 1
+          maxLength: 15
+          description: At most 15 UTF-16 code units and suitable for a stock lobby row.
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        players: { type: integer, minimum: 0, maximum: 2147483647 }
+        capacity: { type: integer, minimum: 1, maximum: 2147483647 }
+        game_version: { const: 176 }
+        verification_version: { const: 2 }
+    LobbyID:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+    LobbyHost:
+      type: string
+      format: hostname
+      maxLength: 253
+      description: Canonical lowercase public DNS name with no trailing dot.
+    Port:
+      type: integer
+      minimum: 1
+      maximum: 65535
+    ProfileName:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: Canonical display name, with no control characters or leading or trailing whitespace.
     Opaque32:
       type: string
       minLength: 43
@@ -233,7 +481,7 @@ components:
       required: [id, name]
       properties:
         id: { $ref: '#/components/schemas/ProfileID' }
-        name: { type: string, minLength: 1 }
+        name: { $ref: '#/components/schemas/ProfileName' }
     SelectionFields:
       type: object
       required: [issuer, profile_id, game_version]
@@ -298,6 +546,23 @@ components:
         data: { type: object }
         meta: { $ref: '#/components/schemas/Meta' }
   responses:
+    ManagedProfile:
+      description: The profile after the owner's change.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Profile'
+                      - type: object
+                        required: [active, is_default]
+                        properties:
+                          active: { type: boolean }
+                          is_default: { type: boolean }
+                    unevaluatedProperties: false
     Issued:
       description: Return the bearer once per issuance or rotation. Store only secret digests at the satellite.
       content:
@@ -331,6 +596,7 @@ components:
         401 rw_auth_refused for missing, revoked, expired or incorrect credentials.
         403 rw_auth_refused for an ineligible or mismatched issuer, launch or profile.
         409 rw_selection_invalid for stale destinations.
+        404 rw_profile_unknown for an absent or foreign profile.
         404 rw_attempt_unknown, 410 rw_attempt_expired or 409 rw_attempt_conflict
         for challenge failures. 503 rw_dependency_unavailable on verifier failure.
       content:
@@ -342,5 +608,5 @@ components:
               success: { const: false }
               message: { type: string }
               code:
-                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
+                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
               meta: { $ref: '#/components/schemas/Meta' }

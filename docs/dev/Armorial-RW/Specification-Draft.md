@@ -144,7 +144,7 @@ sequenceDiagram
 
 ## Connection proof
 
-Retain the bounded framing and same-port TLS behavior of [transport v1](../Cascade/RW-Arena-Transport-v1.md). Negotiate a distinct version for the new semantics. Neither side may reinterpret legacy frames as new proof.
+Retain the bounded framing and same-port TLS behavior of [transport v1](../Cascade/RW-Arena-Transport-v1.md). Use [Armorial RW socket transport v2](Socket-Transport-v2.md) for the new semantics. Neither side may reinterpret legacy frames as new proof.
 
 1. The injector verifies the selected host's certificate and DNS name. Cascade checks the actual listener, version, deployment and route. Each party uses its own trusted satellite configuration.
 2. Cascade creates a fresh attempt and challenge for that live TLS socket. It registers a digest and the exact destination through its authenticated service channel. Bind the attempt to the verified principal and a 30 s deadline. Reveal the challenge only on that socket.
@@ -166,7 +166,7 @@ Current Cascade forwards the original registration bytes. Projection would chang
 
 ## Contract migration
 
-This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. The [satellite authentication OpenAPI](../../api/openapi/armorial-rw-business.yaml) specifies player authentication and client join. Discovery and server challenge routes still require satellite contracts. No deployed route changes here.
+This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. The [satellite OpenAPI](../../api/openapi/armorial-rw-business.yaml) specifies player authentication, discovery, client join and server challenge routes. No deployed route changes here.
 
 | Existing surface | Destination |
 | --- | --- |
