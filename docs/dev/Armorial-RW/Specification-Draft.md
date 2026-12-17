@@ -35,7 +35,7 @@ Use the Core satellite lifecycle demonstrated by Armorial-Ygg `controllers/start
 
 ### Trust and discovery
 
-Each side explicitly selects its trusted HTTPS API root. Publish a stable issuer identifier, display name, supported protocol versions, game builds, capabilities and directory freshness limits there. Pin the configured trust domain and canonical root across login, ticket redemption, directory and session checks. Deployments may share replicas only if they share that logical authority and atomic session state. Matching display names, self-declared issuer strings, common Core accounts or identical DNS suffixes prove nothing.
+Each side explicitly selects its trusted HTTPS API root. Publish a stable issuer identifier, display name, supported protocol versions, game builds, capabilities and directory freshness limits there. Pin the configured trust domain and canonical root across login, token exchange, directory and session checks. Deployments may share replicas only if they share that logical authority and atomic session state. Matching display names, self-declared issuer strings, common Core accounts or identical DNS suffixes prove nothing.
 
 The client never selects an authority supplied by a game server. The server never calls a client-supplied URL. Reject redirects on credentialed operations. Keep the public root configurable independently of a launcher and of mod distribution. Distribute an adapter compatibility manifest separately from trust configuration. Late attachment cannot satisfy the pre-launch check.
 
@@ -61,21 +61,45 @@ Follow the account and character split in [Armorial-Ygg](../../api/openapi/hrpau
 | Selected profile | One explicit active profile in the launch credential. The service verifies ownership. Changing the default cannot switch a running session. |
 | Server verification result | The verified profile ID and canonical name for the consumed connection. No sibling profiles, Core bearer, private owner attributes or policy decisions. An offline result carries no verified profile. |
 
-- **Manage.** Propose level 1 operations to list, create, rename, select a default, disable and restore one's own profiles. Start with no profiles. Prompt creation when empty. With multiple profiles, the login provider confirms the intended choice before issuing a credential. A command-line provider may supply an explicit choice. Reserve retired IDs permanently. Treat profile limits, name normalization and retention periods as separate policy settings.
-- **Join.** Bind issuance, redemption, session renewal, join, consume and transfer to the selected profile. Reject even an owned sibling substituted after issuance. Recheck active status and ownership before each new grant. Disabling a profile revokes its pending grants and sessions without revoking its siblings. Account-wide revocation invalidates all of them.
+- **Manage.** Propose level 1 operations to list, create, rename, select a default, disable and restore one's own profiles. Start with no profiles. Prompt creation when empty. The provider resolves the intended profile before requesting a credential. A command-line provider may supply an explicit choice. Reserve retired IDs permanently. Treat profile limits, name normalization and retention periods as separate policy settings.
+- **Join.** Bind issuance, validation, token refresh, join, consume and transfer to the selected profile. Reject even an owned sibling substituted after issuance. Recheck active status and ownership before each new grant. Disabling a profile revokes its pending grants and sessions without revoking its siblings. Account-wide revocation invalidates all of them.
 - **Represent.** Supply the canonical profile name to the server integration. Never treat editable native text as a verified name. Keep the verification indicator independent of names and chat. A server may display local aliases or enforce its own name policy. It owns bans, permissions, simultaneous-login rules and responses to revocation during play.
 - **Integrate.** A profile lookup can resolve an ID or name but cannot verify a live player. Keep any future Core account resolution for authorized Arena matching or settlement behind a separate scoped operation. No public reverse lookup of a player's other profiles.
 
 ## Pre-launch verification
 
-The first delivery boundary is the [Java agent credential input API](Credential-Input-v1.md). External programs can supply credentials without an Arena process. A browser provider can later produce the same input before RW main runs. Neither path puts a login screen, account store or dependency on a particular shell into the game protocol.
+The [RW player authentication OpenAPI](../../api/openapi/armorial-rw-business.yaml) defines the satellite routes. The [Java agent credential input API](Credential-Input-v1.md) is the common handoff for Arena, third-party launchers and a future browser provider. It carries the RW token itself. A launcher can exit after handoff.
 
-### Proposed open handoff
+### Credential lifetime
 
-1. The login client obtains a human Core session through the existing login flow or a registered public OAuth client with authorization code and PKCE S256. No general-purpose client secret belongs in an injector or public launcher. The satellite verifies the credential online with Core, checks account eligibility and resolves the selected RW profile before authorizing launch.
-2. Issue a short-lived single-use launch ticket bound to issuer, selected profile, supported build and a fresh launch nonce. Pass only the public API root and protocol version in agent configuration. Pass the ticket through an inherited private stream, then close it. No Core access token, refresh token, password or service credential enters the game. The external client can exit after delivery.
-3. In startup mode the injector validates metadata, redeems the ticket once over HTTPS, installs the required hooks and allows game startup only after success. A browser option would converge on the same redemption step. A missing hook, expired ticket or unreachable service stops online startup. Allow a deliberate fresh stock launch.
-4. Keep a bounded RW session in memory with only the right to join as this profile. The game process can read that credential, so it must carry no account-management or server privileges. Require live session validation for approval and recheck revocation at consume. Revoke on explicit logout, account disablement or replacement. Expiry or revocation blocks new admissions and transfers. The game server decides what to do with an existing connection. Closing an external launcher alone is independent of logout.
+Borrow the selected profile, reusable access token, client token, refresh, validate and invalidate roles from the [Yggdrasil authentication protocol](https://yushijinhun.github.io/authlib-injector/zh/Yggdrasil-服务端技术规范.html). RW exchanges an existing Armorial login and uses its own HTTP shapes. Minecraft credentials have no role here.
+
+| Value | Holder and lifetime |
+| --- | --- |
+| Armorial user access token | The login provider uses it to list profiles, exchange and revoke. Send it only to a first-party Armorial RW API root or Core relay explicitly trusted for this account. Never derive that trust from a lobby, arbitrary injector setting or metadata alone. |
+| `rw_token` | Reusable RW bearer for one issuer, owner, selected profile and supported build. The launcher may save it across starts. The injector holds it in memory for online validation and joins. |
+| `client_token` | Independent random secret generated by the login provider for one saved login. Required to refresh and allocate new launches. Keep it outside the game. |
+| `token_id` | Owner revocation handle for that login, stable across rotations. It confers no authority by itself. |
+| `launch_id` | New for each game process, bound to the exact token generation. It cannot refresh a token or authorize a connection by itself. |
+| Socket challenge | Single use, registered by Cascade on each initial connection, transfer and reconnect. Never reuse across launches. |
+
+### Automatic Arena launch
+
+1. **Use the existing account.** On an online launch, Arena's Go layer pins its current Armorial user session. The existing Arena login and second-factor flows already return Core tokens. Use the completed access token. Never exchange a password, pending login ticket, second factor, refresh token or service token. If necessary, complete the normal Arena session refresh before pinning. Original launch bypasses this flow.
+2. **Select a profile.** Read `GET /v1/profiles` for the authenticated owner. Use the last successfully launched profile for this issuer and account if still active. Otherwise select the active default. With no active profiles, guide the player through creation and reload the list. A failed read is an error, never an empty list. An explicit selection overrides the remembered choice. If ownership changes after selection, stop and reload instead of launching under a different profile.
+3. **Obtain a login.** Look up the protected credential store by trusted service root, issuer, Armorial account, profile ID and build. On a cache miss, generate a fresh `client_token` and automatically call `POST /v1/auth/exchange` with the Armorial user bearer, issuer, selected profile ID, build and client token. Require matching issuer, profile, build and valid deadlines. Save the returned RW login and the client token together. A cached login for another account or profile is never a fallback. If secure persistence is unavailable, use memory only.
+4. **Reuse or rotate.** Use a current cached bearer directly. For an expired but refreshable login, call `POST /v1/auth/refresh` once with the old RW bearer and matching client token. Check the same token ID, issuer, profile and build before atomically replacing the cache. Past the refresh deadline, discard the stale entry and exchange with the active Armorial session. On refusal or unknown rotation outcome, stop this attempt and reconcile the saved login before retrying. Never bypass explicit logout or a disabled account via a background exchange.
+5. **Start.** Call `POST /v1/auth/launch` with the RW bearer and launcher input. This verifies the account and profile online and returns a fresh launch ID. Recheck the pinned Arena session before spawning and writing the private frame. Cancel an obsolete launch on account change, logout or spawn failure. Pass only the fields defined by the agent API. Remember a successful selection by profile ID under the owning account and issuer.
+6. **Validate.** The injector validates the same bearer and launch over HTTPS before RW main. It then talks directly to the satellite. Neither Arena Server nor a resident launcher participates in list refresh, join approval or verification. A browser provider can run the same flow before game main without an external launcher.
+
+This is a proposed change to Arena's current single-origin network policy. Use an explicitly provisioned Armorial trust relationship for the Go client. Keep all credentials out of the webview. If an arbitrary third-party service is configured, do not forward the Arena session. A separate provider can supply that service's own login.
+
+### Rotation, expiry and logout
+
+- The issuer returns absolute UTC deadlines. Before `expires_at` the bearer is current. From that instant until the exclusive `refresh_until` only refresh is eligible. At or after the latter deadline require fresh exchange. Validate and join never extend either deadline. Exact lifetimes remain issuer settings.
+- Serialize refresh per saved login. Replace the old bearer and invalidate its launches and unconsumed approvals in one atomic transition across replicas. Concurrent losers cannot invalidate the winner. Do not rotate underneath a running game. A second launch uses its own launch ID. When a login expires during play, new admissions stop and the server controls the existing connection.
+- Closing a game or launcher preserves the saved login. On ordinary process exit, the provider can revoke just the launch if still present. On explicit Arena logout or account replacement, cancel pending work, revoke that account's saved token families via `POST /v1/auth/revoke` before releasing its Core session, and erase local credentials. `POST /v1/auth/invalidate` also permits a holder to invalidate its current RW bearer. A failed remote revoke must be surfaced and retried with authorized credentials. Local deletion alone cannot establish remote revocation.
+- Recheck account and profile eligibility at launch, validation, refresh, join and server consumption. Revocation blocks new approvals, refresh and outstanding unconsumed grants. The satellite stores only secret digests and never logs token values. A copied bearer can be used within its remaining scope. A launch ID alone offers no proof of process identity.
 
 ```mermaid
 sequenceDiagram
@@ -85,14 +109,23 @@ sequenceDiagram
     participant I as RW injector
     participant G as Cascade
     participant V as Avalon
-    L->>S: Request launch for selected profile
-    S->>C: Verify human account
-    C-->>S: Verified account
-    S->>S: Check selected profile ownership
-    S-->>L: One-use launch ticket
-    L->>I: Private handoff before RW main
-    I->>S: Redeem ticket
-    S-->>I: Limited RW session
+    L->>S: List active profiles with Armorial user bearer
+    S->>C: Verify account
+    S-->>L: Active profiles and default
+    alt No saved login
+        L->>S: Exchange Armorial bearer for selected profile
+        S-->>L: RW token and deadlines
+    else Refreshable saved login
+        L->>S: Rotate RW bearer with client token
+        S-->>L: Replacement RW token and deadlines
+    else Current saved login
+        L->>L: Use saved RW token
+    end
+    L->>S: Allocate launch with RW bearer and client token
+    S-->>L: Fresh launch ID and verified profile
+    L->>I: RW token and launch context on private stream
+    I->>S: Validate RW bearer for this launch
+    S-->>I: Verified profile and expiry
     Note over L,I: External login client may exit
     I->>S: Refresh public list
     S-->>I: Trusted lobbies
@@ -100,7 +133,7 @@ sequenceDiagram
     G->>S: Register socket challenge
     S-->>G: Registered
     G-->>I: Challenge
-    I->>S: Join with player session and challenge
+    I->>S: Join with RW token and challenge
     S-->>I: Approved for this destination
     G->>S: Consume once as originating server
     S-->>G: Verified profile ID and name
@@ -115,7 +148,7 @@ Retain the bounded framing and same-port TLS behavior of [transport v1](../Casca
 
 1. The injector verifies the selected host's certificate and DNS name. Cascade checks the actual listener, version, deployment and route. Each party uses its own trusted satellite configuration.
 2. Cascade creates a fresh attempt and challenge for that live TLS socket. It registers a digest and the exact destination through its authenticated service channel. Bind the attempt to the verified principal and a 30 s deadline. Reveal the challenge only on that socket.
-3. The injector submits the challenge to its own satellite over HTTPS with a valid RW session and the independently selected destination. The satellite checks launch state, subject, issuer, destination, registered principal, route and expiry. Successful approval tells the injector that its service recognized this server. A server's assertion of success is insufficient.
+3. The injector submits the challenge to its own satellite over HTTPS with the RW bearer, launch ID and independently selected destination. The satellite checks launch state, subject, issuer, destination, registered principal, route and expiry. Successful approval tells the injector that its service recognized this server. A server's assertion of success is insufficient.
 4. Only the original Cascade principal can atomically consume that approval for the same attempt and socket. Return the selected RW profile from server state. No client-supplied account ID is trusted. Before consumption, report pending within the deadline. After consumption, never return the grant again. An uncertain result requires a fresh connection.
 5. Cascade sends readiness only after successful consumption. The injector requires both its own approval and readiness. Continue over the same TLS socket. Complete the engine identity checks below before granting player privileges. A redirect or successful handshake alone does not establish room membership.
 
@@ -133,12 +166,12 @@ Current Cascade forwards the original registration bytes. Projection would chang
 
 ## Contract migration
 
-This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. Specify the satellite in its own OpenAPI document before implementation. No route is registered or retired here.
+This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml), [error registry](../../api/error-codes.md) and [v1 launch protocol](../Cascade/RW-Arena-Transport-v1.md) continue to govern existing implementations. The [satellite authentication OpenAPI](../../api/openapi/armorial-rw-business.yaml) specifies player authentication and client join. Discovery and server challenge routes still require satellite contracts. No deployed route changes here.
 
 | Existing surface | Destination |
 | --- | --- |
 | Arena `GET /api/rw/lobbies` | Satellite public directory, level 0. Add public service metadata separately. |
-| Arena `POST /api/rw/approval` | Client join using a limited player session issued after level 1 authentication. Specify the delegated session credential separately from a general Core bearer. |
+| Arena `POST /api/rw/approval` | Satellite `POST /v1/session/join` using a delegated level 1 RW bearer. |
 | Arena `POST /api/rw/service/challenges/{register,consume}` | Satellite server checks, level 2. Use resource-bound service principals with `rw_challenge_register` and `rw_challenge_consume`. |
 | Arena `POST /api/rw/bindings/{status,decision}` and `POST /api/rw/service/bindings/pending` | Legacy ownership workflow only. No equivalent needed for a connection-scoped mapping. |
 | Cascade `GET /api/rw/lobby-projection` | Retain on Cascade. Satellite reads with a distinct level 2 principal bound to the destination Cascade and `rw_lobby_read`. |
@@ -146,7 +179,7 @@ This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchco
 
 - Use dedicated Core verifier credentials for `/internal/verify-token`. Check human subject separately from service token resource, operation scope and verified client identity. The Core resource feature at `b104e4b` applies to service tokens. It does not automatically create a player session restricted to RW.
 - Use the shared business envelope with `data`, `meta.request_id` and registered errors. Extend the registry and drift checker with the new OpenAPI. Extract shared RW schemas before removing cross-file references from Cascade to Arena. Version the injector handoff and game frames alongside the API.
-- Use atomic single-use transitions across replicas. Store only digests of redeemable secrets. Bound pending attempts per source, account and service principal. Expire abandoned launches and attempts, including after restart. Log stage, request ID and outcome without raw credentials, challenges, names, registration identifiers or account identifiers.
+- Consume socket approvals atomically across replicas. Store only digests of secrets. Bound pending attempts per source, account and service principal. Expire abandoned launches and attempts, including after restart. Log stage, request ID and outcome without raw credentials, challenges, names, registration identifiers or account identifiers.
 - Migrate configurations and service principals explicitly. Start a separate empty store for short-lived state. Drain pending decisions against their original authority. Never import old attempts, infer online ownership from old claims or dual-write decisions. Keep historical binding data intact. Require a reviewed migration for historical bans, admin grants or stats that depend on the old ID.
 - Withdraw discovery and new admissions before draining an issuer. Keep existing sessions on their original authority. Roll back by explicit configuration after drain. Never replay a grant against Arena or silently fall back to an older protocol. Removing shared interfaces requires separate owner approval.
 
@@ -155,6 +188,8 @@ This is a research draft. The existing [Arena OpenAPI](../../api/openapi/matchco
 | Exercise | Required observation |
 | --- | --- |
 | Independent startup | A non-Arena client completes startup, refresh, join, transfer and return with all Arena processes absent. Invalid authorization fails before the stock game starts online. |
+| Arena automation | First start exchanges a signed-in human bearer without another login. Next start reuses the token with a different launch ID. Disabled last profile falls back to default. No profiles leads to creation. Logout during exchange prevents handoff. |
+| Token lifecycle | Exercise exact expiry boundaries, two concurrent refreshes, invalid client token, lost rotation response, revocation before consume and separate launch versus family revocation. The agent receives neither a Core credential nor a client token. |
 | Two issuers | Test client A with server A, client A with server B sharing the same Core, and each side alone. Only the first pair with a fresh successful check may receive online status. |
 | Profile selection | Use profiles P and Q of one owner on the same installation. Changing the default leaves P active. Substituting Q in a P launch fails. Starting Q separately yields Q. A renamed P on a second device keeps its ID. Disabling P blocks P without affecting Q. |
 | Server autonomy | With identical offline results, one server admits a local player and another refuses. Neither receives a verified profile. Local login does not change the satellite verdict. |
