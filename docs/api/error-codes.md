@@ -276,6 +276,9 @@ The following error codes are the stable registry for current Armorial business 
 | `dist_delivery_sites_invalid` | Grail origin `POST /v1/deliveries` 400 (contract 0.6.0): malformed `sites[]` (shared-namespace duplicate IDs, grail site without artifact, producer site with artifact or unknown `producer_service_id`, missing/ambiguous env binding, dependency cycle, enum violations). Params: `site`, `reason` |
 | `dist_delivery_intent_mismatch` | Grail publisher CLI failure (contract 0.6.0): the returned signed payload does not contain the complete submitted intent (sites dropped or `schema_version` downgraded — e.g. a legacy origin discarding unknown fields); the whole plan blocks before any member mutates. Params: `delivery_id`, `missing` |
 
+| `rw_login_restart` | Planned RW sign-in (410). The challenge is unknown, expired, consumed or invalidated. Start a new login without replaying a factor. |
+| `rw_factor_unsupported` | Planned RW sign-in (403). After successful password verification, none of the required methods can be completed by this provider. Preserve Core policy. |
+| `rw_login_rate_limited` | Planned RW sign-in (429). An attempt or email resend limit applies. Honor the Retry-After delay in seconds. |
 | `rw_request_invalid` | Armorial RW, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
 | `rw_selection_invalid` | Armorial RW or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
 | `rw_profile_limit` | Armorial RW (409): the account has reached the profile allocation limit. |
