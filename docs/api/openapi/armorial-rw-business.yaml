@@ -151,28 +151,7 @@ paths:
         A nonempty list has exactly one default. Empty results create nothing.
       security: [{ CoreUser: [] }]
       responses:
-        '200':
-          description: Owner-only selection list.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - properties:
-                      data:
-                        type: object
-                        additionalProperties: false
-                        required: [profiles]
-                        properties:
-                          profiles:
-                            type: array
-                            items:
-                              allOf:
-                                - $ref: '#/components/schemas/Profile'
-                                - type: object
-                                  required: [is_default]
-                                  properties:
-                                    is_default: { type: boolean }
+        '200': { $ref: '#/components/responses/ProfileList' }
         default: { $ref: '#/components/responses/Failure' }
     post:
       operationId: createRWProfile
@@ -183,12 +162,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [name]
-              properties:
-                name: { $ref: '#/components/schemas/ProfileName' }
+            schema: { $ref: '#/components/schemas/CreateProfile' }
       responses:
         '200': { $ref: '#/components/responses/ManagedProfile' }
         default: { $ref: '#/components/responses/Failure' }
@@ -212,14 +186,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              minProperties: 1
-              additionalProperties: false
-              properties:
-                name: { $ref: '#/components/schemas/ProfileName' }
-                active: { type: boolean }
-                make_default: { const: true }
+            schema: { $ref: '#/components/schemas/ProfilePatch' }
       responses:
         '200': { $ref: '#/components/responses/ManagedProfile' }
         default: { $ref: '#/components/responses/Failure' }
@@ -365,15 +332,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              oneOf:
-                - required: [launch_id]
-                - required: [token_id]
-              properties:
-                launch_id: { $ref: '#/components/schemas/Opaque32' }
-                token_id: { $ref: '#/components/schemas/Opaque32' }
+            schema: { $ref: '#/components/schemas/RevokeInput' }
       responses:
         '200': { $ref: '#/components/responses/Acknowledged' }
         default: { $ref: '#/components/responses/Failure' }
@@ -392,6 +351,29 @@ components:
       scheme: bearer
       description: Dedicated resource-bound Core OAuth2 service token with the required operation scope and verified client ID.
   schemas:
+    CreateProfile:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/ProfileName' }
+    ProfilePatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name: { $ref: '#/components/schemas/ProfileName' }
+        active: { type: boolean }
+        make_default: { const: true }
+    RevokeInput:
+      type: object
+      additionalProperties: false
+      oneOf:
+        - required: [launch_id]
+        - required: [token_id]
+      properties:
+        launch_id: { $ref: '#/components/schemas/Opaque32' }
+        token_id: { $ref: '#/components/schemas/Opaque32' }
     SocketProof:
       type: object
       required: [deployment_id, attempt_id, challenge_digest]
@@ -546,6 +528,28 @@ components:
         data: { type: object }
         meta: { $ref: '#/components/schemas/Meta' }
   responses:
+    ProfileList:
+      description: Owner-only selection list.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [profiles]
+                    properties:
+                      profiles:
+                        type: array
+                        items:
+                          allOf:
+                            - $ref: '#/components/schemas/Profile'
+                            - type: object
+                              required: [is_default]
+                              properties:
+                                is_default: { type: boolean }
     ManagedProfile:
       description: The profile after the owner's change.
       content:
