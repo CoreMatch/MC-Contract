@@ -47,7 +47,7 @@ Synthetic example, unusable for login.
 
 ## Mapping from the satellite API
 
-The [player authentication OpenAPI](../../api/openapi/armorial-rw-business.yaml) defines all HTTP shapes. The [Arena provider](Specification-Draft.md#automatic-arena-launch) and any other provider construct the same local frame.
+The [player authentication OpenAPI](../../api/openapi/armorial-rw-business.yaml) defines all HTTP shapes. The standalone launcher and the [Arena provider](Specification-Draft.md#automatic-arena-launch) construct the same local frame. The launcher finishes account authentication and selects one profile before requesting a launch. Passwords, factor values, pending challenges, account sessions and refresh secrets stay outside the agent. A provider must discard a pending handoff if its account or selected profile changes. The satellite checks the credential type even if an incorrectly supplied value has the expected length.
 
 | Source | Frame |
 | --- | --- |
@@ -69,8 +69,10 @@ Send one frame per process. The initial draft's single-use `ticket` field is ret
 
 | Case | Enforcement |
 | --- | --- |
-| Missing `rw_token`, legacy `ticket`, or extra `client_token`, `token_id`, `password`, `core_uuid`, `access_token`, callback URL or provider class | Schema rejects the frame. |
+| Missing `rw_token`, legacy `ticket`, or extra `client_token`, `token_id`, `password`, `core_uuid`, `access_token`, `account_token`, `challenge_token`, callback URL or provider class | Schema rejects the frame. |
 | Second frame, duplicate key, zero length or incomplete prefix | Stream reader rejects before validation. |
+| Account credential substituted for the profile bearer | A malformed value fails local parsing. A syntactically valid substitution fails online validation before game main. |
+| Same profile and game build launched by two different providers | Both use the six fields above. Each has its own launch ID. Neither requires an additional provider field or a live callback. |
 | Correct shape but different issuer | Agent rejects before transmitting the token. |
 | Profile P bearer with sibling Q, unrelated launch, wrong build, disabled profile or rotated token | Satellite refuses validation. No fallback to the default profile. |
 | Same bearer in two sequential launches | Each provider invocation allocates a distinct launch ID. Prior challenges and transfers stay bound to the original launch. |
