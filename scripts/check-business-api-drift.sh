@@ -6,6 +6,8 @@
 #
 # Checks performed:
 #   - Armorial core            vs docs/api/openapi/hrpauth-business.yaml
+#   - Armorial RW              vs docs/api/openapi/armorial-rw-business.yaml
+#     (private implementation checkout, detected locally or set via ARMORIAL_RW_REPO_DIR)
 #   - HASkinLib               vs docs/api/openapi/haskinlib-business.yaml
 #   - HRPAuth-Yggdrasil-API   vs docs/api/openapi/hrpauth-yggdrasil-business.yaml
 #     (protocol routes documented in docs/dev/HRPAuth/yggdrasil-api.md are
@@ -112,6 +114,10 @@ CUPBEARER_DIR="$(resolve_repo "${CUPBEARER_REPO_DIR:-}" Cupbearer CUPBEARER_REPO
 HASKINPROXY_DIR="$(resolve_repo "${HASKINPROXY_REPO_DIR:-}" HASkinProxy HASKINPROXY_REPO_DIR)"
 SDKHANDLER_DIR="$(resolve_repo "${SDKHANDLER_REPO_DIR:-}" HA-WebUI-SDKHandler SDKHANDLER_REPO_DIR)"
 AVALON_DIR="$(resolve_repo "${AVALON_REPO_DIR:-}" Avalon AVALON_REPO_DIR)"
+ARMORIAL_RW_DIR=""
+if [[ -n "${ARMORIAL_RW_REPO_DIR:-}" || -d "$ROOT/../Armorial-RW" || -d "$ROOT/../rw/Armorial-RW" ]]; then
+  ARMORIAL_RW_DIR="$(resolve_repo "${ARMORIAL_RW_REPO_DIR:-}" Armorial-RW ARMORIAL_RW_REPO_DIR)"
+fi
 GRAIL_SRC_DIR="$CUPBEARER_DIR/internal/distribution"
 
 HRPAUTH_YAML="$ROOT/docs/api/openapi/hrpauth-business.yaml"
@@ -161,6 +167,10 @@ if [[ "${1:-}" == "--self-test" ]]; then
     SDKHANDLER_REPO_DIR="$SDKHANDLER_DIR"
     AVALON_REPO_DIR="$AVALON_DIR"
   )
+
+  if [[ -n "$ARMORIAL_RW_DIR" ]]; then
+    REPO_ENV+=(ARMORIAL_RW_REPO_DIR="$ARMORIAL_RW_DIR")
+  fi
 
   echo "self-test[1/4]: clean fixture must pass"
   if ! env "${REPO_ENV[@]}" bash "$FIX/scripts/$SCRIPT_NAME" >"$FIX/clean.log" 2>&1; then
@@ -371,6 +381,20 @@ check_set "Armorial" "$tmpdir/hrpauth-routes.txt" "$tmpdir/hrpauth-openapi.txt" 
 check_set "Armorial" "$tmpdir/hrpauth-routes.txt" "$tmpdir/hrpauth-openapi.txt" contract-vs-impl "$tmpdir/hrpauth-tombstones.txt"
 
 # --- HASkinLib ---
+# Armorial RW is private. Public CI checks its OpenAPI validity and can pass
+# a checkout explicitly when a repository-scoped credential is available.
+if [[ -n "$ARMORIAL_RW_DIR" ]]; then
+  ARMORIAL_RW_YAML="$ROOT/docs/api/openapi/armorial-rw-business.yaml"
+  gawk '
+    match($0, /HandleFunc\("(GET|POST|PUT|DELETE|PATCH) (\/v1[^"]*)"/, m) {
+      print m[1] " " m[2]
+    }
+  ' "$ARMORIAL_RW_DIR/internal/satellite/http.go" | sort -u > "$tmpdir/armorial-rw-routes.txt"
+  extract_openapi_routes "$ARMORIAL_RW_YAML" > "$tmpdir/armorial-rw-openapi.txt"
+  check_set "Armorial-RW" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" impl-vs-contract
+  check_set "Armorial-RW" "$tmpdir/armorial-rw-routes.txt" "$tmpdir/armorial-rw-openapi.txt" contract-vs-impl
+fi
+
 extract_gin_routes "$HASKINLIB_DIR/main.go" > "$tmpdir/haskinlib-routes.txt"
 extract_openapi_routes "$HASKINLIB_YAML" > "$tmpdir/haskinlib-openapi.txt"
 
