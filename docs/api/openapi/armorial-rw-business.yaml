@@ -1,0 +1,283 @@
+openapi: 3.1.0
+info:
+  title: Armorial RW player authentication
+  version: 0.1.0
+  description: |
+    Proposed contract for the RW satellite. Paths are relative to its trusted
+    HTTPS API root. Only the player token and client join operations are covered
+    here. Public discovery and server-side challenge operations are separate.
+    Require exactly one bearer of the declared kind. Every response carries
+    Cache-Control no-store. Never redirect credentials or log tokens or challenges.
+    No operation accepts a Core refresh token, login ticket, password or service
+    identity as a user credential.
+servers:
+  - url: https://rw.example.invalid
+paths:
+  /v1/profiles:
+    get:
+      operationId: listOwnRWProfiles
+      summary: List the caller's active RW profiles
+      description: |
+        Level 1 Armorial user. Resolve the human owner with Core.
+        A nonempty list has exactly one default. Empty results create nothing.
+      security: [{ CoreUser: [] }]
+      responses:
+        '200':
+          description: Owner-only selection list.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [profiles]
+                        properties:
+                          profiles:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/Profile'
+                                - type: object
+                                  required: [is_default]
+                                  properties:
+                                    is_default: { type: boolean }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/exchange:
+    post:
+      operationId: exchangeArmorialForRWToken
+      summary: Issue an RW login token for one owned profile
+      description: |
+        Level 1 Armorial user. Verify the current human bearer online with
+        Core and check issuer, supported build and active profile ownership.
+        Derive the owner from the verified subject. Never select a different
+        profile on error. Reject an RW bearer here. Each success creates an
+        independent token and launch ID. A lost response cannot be replayed
+        to retrieve the original secret.
+      security: [{ CoreUser: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Selection' }
+      responses:
+        '200':
+          description: Return the bearer once. Store only its digest at the satellite.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/TokenInfo'
+                          - type: object
+                            required: [rw_token]
+                            properties:
+                              rw_token: { $ref: '#/components/schemas/Opaque32' }
+                        unevaluatedProperties: false
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/validate:
+    post:
+      operationId: validateRWToken
+      summary: Check the RW bearer online before entering the game
+      description: |
+        Level 1 delegated RW player. Check issuer, build, launch, profile,
+        current ownership, active account, expiry and revocation. Idempotent.
+        Validation neither consumes nor extends the token and grants no admission.
+      security: [{ RWPlayer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SelectionFields'
+                - type: object
+                  required: [launch_id]
+                  properties:
+                    launch_id: { $ref: '#/components/schemas/Opaque32' }
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: Verified identity and expiry without the secret.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        $ref: '#/components/schemas/TokenInfo'
+                        unevaluatedProperties: false
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/join:
+    post:
+      operationId: approveRWJoin
+      summary: Approve one challenge for the authenticated RW profile
+      description: |
+        Level 1 delegated RW player. Revalidate the bearer and launch. Match
+        the challenge digest, destination, original service principal and
+        previous attempt for a transfer. Pin the approval to this token record.
+        An identical retry before consumption returns the same approval without
+        extending the deadline. Consumption by the originating server is once
+        only and rechecks token validity. Never send the bearer to the server.
+      security: [{ RWPlayer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [launch_id, attempt_id, challenge, lobby_id, host, port]
+              properties:
+                launch_id: { $ref: '#/components/schemas/Opaque32' }
+                attempt_id: { $ref: '#/components/schemas/Opaque32' }
+                challenge: { $ref: '#/components/schemas/Opaque32' }
+                lobby_id: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+                host: { type: string, format: hostname, maxLength: 253 }
+                port: { type: integer, minimum: 1, maximum: 65535 }
+                previous_attempt_id:
+                  $ref: '#/components/schemas/Opaque32'
+                  description: Required for a transfer and forbidden on initial admission.
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/invalidate:
+    post:
+      operationId: invalidateRWToken
+      summary: End only the presented RW login
+      description: |
+        Level 1 delegated RW player. Revoke this bearer and cancel its
+        unconsumed approvals atomically. Repeating invalidation of an already
+        revoked credential is harmless. No request body or replacement token.
+      security: [{ RWPlayer: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/revoke:
+    post:
+      operationId: revokeOwnRWLaunch
+      summary: Revoke one of the account's launches after handoff
+      description: |
+        Level 1 Armorial user. Check launch ownership against the verified
+        human subject. Cancel the token and all unconsumed approvals. Return
+        the same acknowledgement for absent, foreign or already revoked IDs.
+        This allows logout without retaining a copy of the game bearer.
+      security: [{ CoreUser: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [launch_id]
+              properties:
+                launch_id: { $ref: '#/components/schemas/Opaque32' }
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
+components:
+  securitySchemes:
+    CoreUser:
+      type: http
+      scheme: bearer
+      description: Armorial Core OAuth2 access token for a human user.
+    RWPlayer:
+      type: http
+      scheme: bearer
+      description: Opaque RW login token scoped to this issuer, launch, build and profile.
+  schemas:
+    Opaque32:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+      description: Unpadded canonical base64url of 32 cryptographically random bytes.
+    Issuer:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z0-9][a-z0-9._-]*$'
+      not: { pattern: '[^a-z0-9._-]' }
+    ProfileID:
+      type: string
+      minLength: 32
+      maxLength: 32
+      pattern: '^[0-9a-f]{32}$'
+      not: { const: '00000000000000000000000000000000' }
+    Profile:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/ProfileID' }
+        name: { type: string, minLength: 1 }
+    SelectionFields:
+      type: object
+      required: [issuer, profile_id, game_version]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        profile_id: { $ref: '#/components/schemas/ProfileID' }
+        game_version: { type: integer, const: 176 }
+    Selection:
+      $ref: '#/components/schemas/SelectionFields'
+      unevaluatedProperties: false
+    TokenInfo:
+      type: object
+      required: [issuer, launch_id, selected_profile, game_version, expires_at]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        launch_id: { $ref: '#/components/schemas/Opaque32' }
+        selected_profile:
+          $ref: '#/components/schemas/Profile'
+          unevaluatedProperties: false
+        game_version: { type: integer, const: 176 }
+        expires_at: { type: string, format: date-time }
+    Meta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string, minLength: 1 }
+    Success:
+      type: object
+      additionalProperties: false
+      required: [success, message, data, meta]
+      properties:
+        success: { const: true }
+        message: { type: string }
+        data: { type: object }
+        meta: { $ref: '#/components/schemas/Meta' }
+  responses:
+    Acknowledged:
+      description: Success with empty data.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data: { type: object, maxProperties: 0 }
+    Failure:
+      description: |
+        400 rw_request_invalid for malformed input or unsupported build.
+        401 rw_auth_refused for missing, revoked, expired or incorrect credentials.
+        403 rw_auth_refused for an ineligible or mismatched issuer, launch or profile.
+        409 rw_selection_invalid for stale destinations.
+        404 rw_attempt_unknown, 410 rw_attempt_expired or 409 rw_attempt_conflict
+        for challenge failures. 503 rw_dependency_unavailable on verifier failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, message, code, meta]
+            properties:
+              success: { const: false }
+              message: { type: string }
+              code:
+                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
+              meta: { $ref: '#/components/schemas/Meta' }
