@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Armorial RW player authentication
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Only the player token and client join operations are covered
@@ -54,31 +54,55 @@ paths:
         Core and check issuer, supported build and active profile ownership.
         Derive the owner from the verified subject. Never select a different
         profile on error. Reject an RW bearer here. Each success creates an
-        independent token and launch ID. A lost response cannot be replayed
+        independent token family bound to the supplied client token. A lost response cannot be replayed
         to retrieve the original secret.
       security: [{ CoreUser: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/Selection' }
+            schema: { $ref: '#/components/schemas/LauncherInput' }
       responses:
-        '200':
-          description: Return the bearer once. Store only its digest at the satellite.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - properties:
-                      data:
-                        allOf:
-                          - $ref: '#/components/schemas/TokenInfo'
-                          - type: object
-                            required: [rw_token]
-                            properties:
-                              rw_token: { $ref: '#/components/schemas/Opaque32' }
-                        unevaluatedProperties: false
+        '200': { $ref: '#/components/responses/Issued' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/refresh:
+    post:
+      operationId: refreshRWToken
+      summary: Rotate a cached login for the same profile
+      description: |
+        Level 1 delegated RW player plus matching launcher client_token.
+        Only this operation accepts an expired bearer within refresh_until.
+        Recheck account, profile, issuer, client token and revocation. Atomically
+        replace the bearer within its token_id family. Cancel old launches
+        and unconsumed approvals. A stale request cannot rotate the winner.
+        A revoked token can never refresh. No profile changes.
+      security: [{ RWPlayer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LauncherInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Issued' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/auth/launch:
+    post:
+      operationId: startRWLaunch
+      summary: Check a reusable login and allocate a fresh game launch
+      description: |
+        Level 1 delegated RW player plus matching launcher client_token.
+        Verify the current bearer, issuer, account and profile online before
+        starting the process. Allocate a new launch_id pinned to this token
+        generation and game build. The launch cannot outlive the bearer.
+        Neither this operation nor validation extends the bearer lifetime.
+      security: [{ RWPlayer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LauncherInput' }
+      responses:
+        '200': { $ref: '#/components/responses/VerifiedLaunch' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/auth/validate:
     post:
@@ -102,17 +126,7 @@ paths:
                     launch_id: { $ref: '#/components/schemas/Opaque32' }
               unevaluatedProperties: false
       responses:
-        '200':
-          description: Verified identity and expiry without the secret.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - properties:
-                      data:
-                        $ref: '#/components/schemas/TokenInfo'
-                        unevaluatedProperties: false
+        '200': { $ref: '#/components/responses/VerifiedLaunch' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/join:
     post:
@@ -150,9 +164,9 @@ paths:
   /v1/auth/invalidate:
     post:
       operationId: invalidateRWToken
-      summary: End only the presented RW login
+      summary: Invalidate the current RW login and its refresh eligibility
       description: |
-        Level 1 delegated RW player. Revoke this bearer and cancel its
+        Level 1 delegated RW player. Revoke this current bearer, its launches and its
         unconsumed approvals atomically. Repeating invalidation of an already
         revoked credential is harmless. No request body or replacement token.
       security: [{ RWPlayer: [] }]
@@ -162,12 +176,12 @@ paths:
   /v1/auth/revoke:
     post:
       operationId: revokeOwnRWLaunch
-      summary: Revoke one of the account's launches after handoff
+      summary: Revoke an owned launch or a saved RW login
       description: |
-        Level 1 Armorial user. Check launch ownership against the verified
-        human subject. Cancel the token and all unconsumed approvals. Return
-        the same acknowledgement for absent, foreign or already revoked IDs.
-        This allows logout without retaining a copy of the game bearer.
+        Level 1 Armorial user. Verify ownership. A launch_id cancels just
+        that launch. A token_id also revokes the entire login including any
+        rotated successor. Cancel affected pending approvals. Return the same
+        acknowledgement for absent, foreign or already revoked identifiers.
       security: [{ CoreUser: [] }]
       requestBody:
         required: true
@@ -176,9 +190,12 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [launch_id]
+              oneOf:
+                - required: [launch_id]
+                - required: [token_id]
               properties:
                 launch_id: { $ref: '#/components/schemas/Opaque32' }
+                token_id: { $ref: '#/components/schemas/Opaque32' }
       responses:
         '200': { $ref: '#/components/responses/Acknowledged' }
         default: { $ref: '#/components/responses/Failure' }
@@ -191,7 +208,7 @@ components:
     RWPlayer:
       type: http
       scheme: bearer
-      description: Opaque RW login token scoped to this issuer, launch, build and profile.
+      description: Opaque RW login token scoped to this issuer, build and profile. Never an Armorial Core bearer.
   schemas:
     Opaque32:
       type: string
@@ -224,11 +241,39 @@ components:
         issuer: { $ref: '#/components/schemas/Issuer' }
         profile_id: { $ref: '#/components/schemas/ProfileID' }
         game_version: { type: integer, const: 176 }
-    Selection:
-      $ref: '#/components/schemas/SelectionFields'
+    LauncherInput:
+      allOf:
+        - $ref: '#/components/schemas/SelectionFields'
+        - type: object
+          required: [client_token]
+          properties:
+            client_token:
+              $ref: '#/components/schemas/Opaque32'
+              writeOnly: true
+              description: Independent launcher-generated secret retained across rotations. Never delivered to the agent.
       unevaluatedProperties: false
-    TokenInfo:
+    IssuedToken:
       type: object
+      additionalProperties: false
+      required: [issuer, token_id, rw_token, selected_profile, game_version, expires_at, refresh_until]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        token_id:
+          $ref: '#/components/schemas/Opaque32'
+          description: Non-authorizing revocation handle stable across rotations.
+        rw_token: { $ref: '#/components/schemas/Opaque32' }
+        selected_profile:
+          $ref: '#/components/schemas/Profile'
+          unevaluatedProperties: false
+        game_version: { type: integer, const: 176 }
+        expires_at: { type: string, format: date-time }
+        refresh_until:
+          type: string
+          format: date-time
+          description: Exclusive refresh deadline later than expires_at.
+    LaunchInfo:
+      type: object
+      additionalProperties: false
       required: [issuer, launch_id, selected_profile, game_version, expires_at]
       properties:
         issuer: { $ref: '#/components/schemas/Issuer' }
@@ -253,6 +298,24 @@ components:
         data: { type: object }
         meta: { $ref: '#/components/schemas/Meta' }
   responses:
+    Issued:
+      description: Return the bearer once per issuance or rotation. Store only secret digests at the satellite.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data: { $ref: '#/components/schemas/IssuedToken' }
+    VerifiedLaunch:
+      description: Return the verified launch, canonical profile and expiry without the bearer or client token.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - properties:
+                  data: { $ref: '#/components/schemas/LaunchInfo' }
     Acknowledged:
       description: Success with empty data.
       content:
