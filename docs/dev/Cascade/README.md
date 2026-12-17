@@ -22,6 +22,10 @@ independently developed Rusted Warfare backend.
 
 ## Design draft
 
+[Armorial RW authentication and discovery](../Armorial-RW/Specification-Draft.md)
+proposes a launcher-independent successor to the Arena integration. It covers
+same-service verification, offline peers and the trusted Cascade lobby list.
+
 [RW desktop launch and lobby discovery](RW-Arena-Lobby-Draft.md) covers the
 Linux Arena launch flow, native lobby list and same-port Cascade sign-in.
 The draft includes offline compatibility fixtures and proposed interfaces.
