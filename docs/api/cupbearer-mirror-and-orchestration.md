@@ -33,6 +33,13 @@ The current wire contracts are [Grail distribution](openapi/grail.yaml), [Cupbea
 - Provide a copyable configuration example using `node.role: mirror`, `mirror.upstream_base_url`, a local data directory and a `release` subscription. Explain that the node needs its assigned `node_id` and `node_private_key` in its local credentials file, and the origin's `root_public_key` obtained through a trusted channel. The example uses placeholders for node identity and keys. A downstream runs the existing signed pull protocol and verifies the origin's signatures at every tier.
 - Explain how to confirm the first successful sync and check a published artifact. If the parent enforces a minimum polling interval, the guide gives that limit. The first-release source and wire protocol are Cupbearer/Grail. Third-party upstreams, generic filesystem mirroring and rsync transport are outside this release's scope.
 
+### Download-only desktop packages
+
+- Publish desktop installers as ordinary signed Grail versions. A download-only project has a distribution project key and version records. It has no deployment envelope, environment entry, runtime state or orchestration action.
+- Publish all verified packages from one source revision in the same version. The existing Grail protocol permits one file per platform identifier in each version. Use distinct URL-safe identifiers with the package extension for parallel desktop formats, such as `linux-amd64.deb` and `linux-amd64.rpm`. The signed resource name is the full package filename. Older applications may continue using format-neutral identifiers for portable executables.
+- A test build on an authenticated channel follows the same signature, subscription and download rules as other files on that channel. Label an unnotarized macOS test archive in its resource name. Public publication is a separate release decision.
+- Before marking an integration verified, resolve its pinned version against the trusted root key, retrieve each package from its signed canonical URL, and compare its size and SHA-256 digest with the signed manifest. Verify that the published project has no orchestration target or submitted delivery.
+
 ## 4. Mirror administration
 
 An operator can open the mirror administration area directly and see which node or sources they are managing, the effective public exposure, storage availability, sync freshness and actionable failures.
