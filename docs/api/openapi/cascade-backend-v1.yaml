@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.14.0
+  version: 1.15.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -595,6 +595,13 @@ paths:
               properties:
                 creatorId: { type: string, minLength: 1, maxLength: 128 }
                 requestId: { type: string, minLength: 1, maxLength: 128 }
+                managedVisibility:
+                  type: boolean
+                  default: false
+                  description: >-
+                    Request manager-owned visibility for a player reservation.
+                    The manager echoes listed=false when the capability is
+                    active. Legacy requests retain their response shape.
                 hostKind:
                   type: string
                   enum: [player, service]
@@ -669,6 +676,39 @@ paths:
         "204": { description: Closure requested or reservation already absent. }
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/visibility:
+    put:
+      operationId: setHostedRoomVisibility
+      description: >-
+        Trusted manager control operation. The entry point supplies the
+        authenticated and admitted creator's game ID and exact generation.
+        The manager authorizes the creator and commits visibility only for
+        an active player reservation. Identical updates are idempotent.
+        Visibility affects directory listing. The invitation is preserved.
+        A closed or replaced room cannot be published.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [creatorId, roomCreatedAt, listed]
+              properties:
+                creatorId: { type: string, minLength: 1, maxLength: 128 }
+                roomCreatedAt: { type: string, format: date-time }
+                listed: { type: boolean }
+      responses:
+        "204": { description: The visibility is committed. }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
   /hosted-rooms/{id}/admission:
     parameters:
       - $ref: "#/components/parameters/HostedReservationID"
@@ -837,6 +877,12 @@ components:
       type: object
       required: [id, state]
       properties:
+        listed:
+          type: boolean
+          description: >-
+            Authoritative manager visibility for player reservations.
+            Absent on legacy requests and service reservations. Only active
+            reservations with a current room may appear in a directory.
         id: { type: string }
         state:
           type: string
