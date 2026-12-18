@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Plugin Contract
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     Versioned contract between the Cascade edge proxy (caller) and
     out-of-process plugins (HTTP servers). Mechanically isomorphic to the
@@ -182,6 +182,28 @@ paths:
           description: >-
             Any failure drops the event and increments the dropped counter;
             never retried.
+
+  /events/transfer.completed:
+    post:
+      operationId: eventTransferCompleted
+      description: >-
+        Directed observation emitted once after the receipt enters an
+        admitted, failed or expired state. The recipient must subscribe
+        and its authenticated manifest ID and configured transferPrincipal
+        must both identify the service that requested the transfer.
+        Delivery is best-effort through a bounded in-memory queue.
+        Use caller-scoped receipt lookup to reconcile a missed event.
+        The event includes no reconnect ticket, extension parameters or
+        credentials. Redirected and bound states do not emit this event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferCompletedEvent"
+      responses:
+        "200":
+          description: Signed acknowledgement.
 
 components:
   securitySchemes:
@@ -454,6 +476,30 @@ components:
             plugin name before display. A deny without a reason is a
             malformed verdict and fails open.
 
+    TransferCompletedEvent:
+      type: object
+      required: [eventId, event, eventVersion, occurredAt, proxy, receipt]
+      properties:
+        eventId: { type: string }
+        event: { const: transfer.completed }
+        eventVersion: { const: 1 }
+        occurredAt: { type: string, format: date-time }
+        proxy: { $ref: "#/components/schemas/ProxyInfo" }
+        receipt:
+          type: object
+          required: [requestId, sourceSessionId, targetBackendId, room, state]
+          properties:
+            requestId: { type: string }
+            sourceSessionId: { type: string, format: uuid }
+            targetBackendId: { type: string }
+            room:
+              type: object
+              required: [code, createdAt]
+              properties:
+                code: { type: string }
+                createdAt: { type: string, format: date-time }
+            state: { type: string, enum: [admitted, failed, expired] }
+            reason: { type: string }
     PlayerRegisteredEvent:
       allOf:
         - $ref: "#/components/schemas/EventEnvelope"
