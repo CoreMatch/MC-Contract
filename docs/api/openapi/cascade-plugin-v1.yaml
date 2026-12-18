@@ -464,7 +464,7 @@ components:
       properties:
         source:
           type: string
-          description: Decision source; currently always `mca`.
+          description: `lobby_arrival` for a current authenticated lobby arrival. `mca` identifies legacy routing events.
         backendId:
           type: string
           description: Backend the decision routes the player to.

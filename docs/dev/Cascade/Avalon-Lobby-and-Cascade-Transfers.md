@@ -120,6 +120,12 @@ Retain automatic assignment lookup after authenticated lobby arrival. Move the M
 - The plugin uses the [OPS-only RW assignment API](../../api/openapi/matchcorearena-business.yaml#/paths/~1api~1rw~1matchmaking~1assignment~1%7BcoreUuid%7D) and passes the Core account UUID from the authenticated arrival. MCA resolves that account to the existing matchmaking participant UID.
 - Migrate existing MCA-enabled deployments with the plugin installed, granted and active by default. Hand over the trigger once. Avoid duplicate queries from the old built-in and the plugin. Losing the plugin must leave ordinary Cascade routing available.
 
+The separately built `MCA-Cascade/cmd/mca-cascade` process negotiates `player.lobby_ready`. Its signed acknowledgement queues the assignment lookup. The plugin submits the received session and arrival reference with the mapped backend and assignment room. Cascade resolves the current room generation, consults `player.route` vetoes, and emits `player.routed` only after redirect. The routed observation contains the public endpoint. The receipt independently records the admission outcome.
+
+The plugin configuration binds `pluginId` to the Cascade manifest grant and transfer principal, `proxyId` to the sending Cascade, `cascadeURL` and `mcaURL` to the two services, and `targets` to the MCA join target-to-backend mapping. `listen` is the signed callback listener and `timeoutMS` sets the assignment query deadline. Give the plugin its HMAC key through `MCA_CASCADE_SIGNING_KEY`, its MCA OPS credential through `MCA_CASCADE_ASSIGNMENT_TOKEN`, and its scoped Cascade bearer through `MCA_CASCADE_TRANSFER_TOKEN`.
+
+In `Plugins.json` the recipient has `lobbyReady: true` and the matching `transferPrincipal`. The dedicated `transfer_tokens` entry uses `lobby_arrivals: true` with `request` scope and restricted `sources` and `targets`. A deployment with legacy matchmaking enabled must migrate the old endpoint, credential, timeout and target mapping into the plugin and retire `mca.enabled` and `RWGIN_MCA_ENABLED` at cutover. A stale enabled legacy setting fails configuration validation. Ordinary Cascade deployments require no matchmaking configuration.
+
 ## Design references and migration
 
 | Reference | Application to RW |
