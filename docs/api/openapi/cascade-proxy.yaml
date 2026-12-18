@@ -685,7 +685,8 @@ paths:
       operationId: requestPlayerTransfer
       description: >-
         Level 2 dedicated service bearer with request scope and explicit
-        grants for the player, source and target. Resolve the exact target
+        grants for the player, source and target, or a grant limited to live
+        lobby arrival references. Resolve the exact target
         instance. Identical retries by the same principal return its
         receipt. Changed input and concurrent transfers conflict.
       security: [{ transferBearer: [] }]
@@ -700,6 +701,14 @@ paths:
               properties:
                 requestId: { type: string, minLength: 1, maxLength: 128 }
                 sourceSessionId: { type: string, format: uuid }
+                lobbyArrivalRef:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: >-
+                    Requires an explicit lobby_arrivals grant, source and target
+                    grants, and a matching negotiated lobby-ready plugin. Pins
+                    the initial lobby session and its current authentication state.
                 targetBackendId: { type: string, minLength: 1, maxLength: 128 }
                 extensions:
                   type: object

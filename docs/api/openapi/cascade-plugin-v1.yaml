@@ -119,6 +119,27 @@ paths:
             event and increments the plugin's dropped counter. Observe events
             are never retried.
 
+  /events/player.lobby_ready:
+    post:
+      operationId: eventPlayerLobbyReady
+      summary: Authenticated player admitted to the initial lobby
+      description: >-
+        Best-effort directed observation. Emitted once per initial lobby
+        session, after both account authentication and independent admission
+        confirmation. The recipient must declare v1 support and have both
+        lobbyReady and a matching transferPrincipal grant. Transfer arrivals,
+        returns and direct room entries are excluded. The arrival reference
+        binds a transfer to this authentication state and expires in 30 seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlayerLobbyReadyEvent"
+      responses:
+        "200":
+          description: Signed acknowledgement.
+
   /events/player.route:
     post:
       operationId: eventPlayerRoute
@@ -500,6 +521,29 @@ components:
                 createdAt: { type: string, format: date-time }
             state: { type: string, enum: [admitted, failed, expired] }
             reason: { type: string }
+    PlayerLobbyReadyEvent:
+      type: object
+      required: [eventId, event, eventVersion, occurredAt, proxy, arrival]
+      properties:
+        eventId: { type: string, pattern: "^evt_[0-9A-HJKMNP-TV-Z]{26}$" }
+        event: { const: player.lobby_ready }
+        eventVersion: { const: 1 }
+        occurredAt: { type: string, format: date-time }
+        proxy:
+          $ref: "#/components/schemas/ProxyInfo"
+        arrival:
+          type: object
+          required: [sourceSessionId, lobbyArrivalRef, backendId, roomCode, coreAccountUuid, expiresAt]
+          properties:
+            sourceSessionId: { type: string, format: uuid }
+            lobbyArrivalRef: { type: string, minLength: 1, maxLength: 128 }
+            backendId: { type: string }
+            roomCode: { type: string }
+            coreAccountUuid:
+              type: string
+              description: Authenticated Core account UUID. Integrations resolve their own participant identity.
+            expiresAt: { type: string, format: date-time }
+
     PlayerRegisteredEvent:
       allOf:
         - $ref: "#/components/schemas/EventEnvelope"
