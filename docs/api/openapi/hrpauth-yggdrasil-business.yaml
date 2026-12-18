@@ -3,6 +3,7 @@ info:
   title: HRPAuth Yggdrasil Business API
   version: 2.0.0
   description: >
+    GET /player/profiles also accepts a desktop grant for https://ha.mcnb.dev with minecraft.profiles.
     Unified specification for HRPAuth-Yggdrasil-API business interfaces
     (textures, game accounts, Mojang proxy, Microsoft-login mapping, and
     contract-first lazy migration). Version 2.0.0 adopts Model B: premium
@@ -105,6 +106,55 @@ paths:
           description: '`profile_limit_exceeded` (per-account profile cap reached) / `profile_access_denied`'
         '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
+  /player/session/exchange:
+    post:
+      summary: Issue a profile-bound Minecraft session for SamuelClient
+      description: |
+        Level 1. Verify a samuel-desktop human grant for https://ha.mcnb.dev
+        with minecraft.launch. Require active ownership of the exact profile.
+        Return a native session in data, scoped to this profile and the
+        issuing desktop family. Recheck that family on join and hasJoined.
+        Native refresh is unavailable for these grants. Exchange again for
+        a subsequent launch. Missing or foreign profiles return profile_access_denied.
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profile_id, client_token]
+              properties:
+                profile_id: {type: string, pattern: '^[a-f0-9]{32}$'}
+                client_token: {type: string, pattern: '^[a-f0-9]{32}$'}
+      responses:
+        '200':
+          description: Native Minecraft game session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success: {const: true}
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [accessToken, clientToken, selectedProfile, expires_at]
+                    properties:
+                      accessToken: {type: string}
+                      clientToken: {type: string}
+                      selectedProfile:
+                        type: object
+                        required: [id, name]
+                        properties:
+                          id: {type: string}
+                          name: {type: string}
+                      expires_at: {type: string, format: date-time}
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /player/profiles:
     get:
       summary: List the caller's Minecraft profiles
