@@ -2,6 +2,8 @@
 
 **Status** — Player flow and delivery order approved. This specification defines the intended behavior for Cascade, Avalon and Avalon Helper. The [hosted rooms design](Cascade-Avalon-Hosted-Rooms-Draft.md) supplies the supporting lifecycle and plugin design. Its earlier visibility, host succession and capacity proposals are superseded for player-created rooms. The [current backend contract](Cascade-Backend-v1.md) governs traffic until any new service interfaces are approved.
 
+For the next revision, [Avalon lobby and Cascade transfers](Avalon-Lobby-and-Cascade-Transfers.md) takes precedence on component ownership. Lobby Avalon handles the chooser and player requests. Cascade maintains the directory, selects a manager and executes transfers. The target Avalon owns reservations and admission. Keep the permanent lobby Helper and the player-room lifecycle below.
+
 ## Player experience
 
 Use the stock Rusted Warfare client throughout. The lobby at `www.lan:5123` already offers a native text prompt after sign-in. Extend that prompt with the Relay convention of typing `new` to create or entering an invitation code to join. The local interaction reference is Avalon's `internal/net/netconnectprotocol/realize/gameversionrelay.go::idCustom` and its existing Relay prompts. Command aliases, custom codes, modded variants and official server-list publication require separate scope confirmation.

@@ -2,6 +2,8 @@
 
 **Current release complete.** The shared player command contract, sign-in gate, private battleroom guidance, and in-game room navigation have shipped. Direct Join short codes and the dependent official lobby publishing flow are deferred.
 
+For the next revision, [command and dialog ownership](Avalon-Lobby-and-Cascade-Transfers.md#commands-and-native-dialogs) moves lobby handlers to Avalon and preserves account handling at ingress. Examples below describe the current catalog until a coordinated change.
+
 ## Command syntax
 
 Players enter `/command [arguments]` or `/source:command [arguments]` in game chat. `/` must be the first character of the message. The first space or tab after the command token separates it from its arguments. Forwarding preserves the argument text for the selected handler to parse. Source identifiers, command names, and aliases are matched case-insensitively using ASCII lowercase. Each source segment and command name uses `[a-z][a-z0-9_-]*`. The one colon, when present, separates the source from the command name.

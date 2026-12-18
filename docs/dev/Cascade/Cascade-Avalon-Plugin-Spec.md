@@ -2,6 +2,8 @@
 
 **Status** — First-release policy approved for the second delivery phase of [Relay-style player rooms](Cascade-Relay-Rooms-Spec.md#confirmed-delivery-scope). The [Cascade plugin contract](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon plugin contract](../../api/openapi/avalon-plugin-v1.yaml) define the current wire behavior. This document builds on the [hosted rooms design](Cascade-Avalon-Hosted-Rooms-Draft.md#plugin-interfaces).
 
+The [transfer specification](Avalon-Lobby-and-Cascade-Transfers.md#transfer-operation) covers direct requests by authorized services and plugins. It also moves automatic MCA assignment lookup into a [separate Cascade plugin](Avalon-Lobby-and-Cascade-Transfers.md#matchmaking-belongs-to-a-cascade-plugin). Existing callback and competition grants remain scoped to their original purposes.
+
 ## Current contracts and implementation
 
 | Area | Verified baseline | Implication |

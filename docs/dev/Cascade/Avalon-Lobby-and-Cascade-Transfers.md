@@ -105,7 +105,7 @@ Retain automatic assignment lookup after authenticated lobby arrival. Move the M
 
 - Trigger once when both account authentication and lobby admission are confirmed, in either order. Ignore stale responses, transfer arrivals and returns already handled for the same assignment. A manual transfer and a late assignment compete for the same in-flight slot.
 - The plugin resolves the assignment's target through the Cascade directory and requests a transfer. Absence, timeout or an unknown target leaves an otherwise connected player in the lobby. The destination still verifies the player's eligibility for that room.
-- The [current MCA assignment API](../../api/openapi/matchcorearena-business.yaml#/paths/~1api~1matchmaking~1assignment~1{uuid}) specifies a Minecraft UUID. Define an authorized RW participant lookup or adapter before using it for RW profiles. Never substitute the RW digest or assume a Minecraft profile. Keep mapping inside the integration.
+- The [current MCA assignment API](../../api/openapi/matchcorearena-business.yaml#/paths/~1api~1matchmaking~1assignment~1%7Buuid%7D) specifies a Minecraft UUID. Define an authorized RW participant lookup or adapter before using it for RW profiles. Never substitute the RW digest or assume a Minecraft profile. Keep mapping inside the integration.
 - Migrate existing MCA-enabled deployments with the plugin installed, granted and active by default. Hand over the trigger once. Avoid duplicate queries from the old built-in and the plugin. Losing the plugin must leave ordinary Cascade routing available.
 
 ## Design references and migration

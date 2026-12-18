@@ -135,7 +135,7 @@ On departure or loss of eligibility, revoke the old grant and immediately promot
 
 **Competition rooms.** The authenticated competition service holds the host grant even before players arrive. Players remain guests regardless of entry order. Never invent a player, consume a seat or project a native host flag for the service. A player departure changes membership only. A plugin subscription alone never grants host authority.
 
-**Both policies.** A host gains room controls only. Keep operator rights independent. Never infer ownership from slot zero, lowest latency, the last packet received, a client-provided flag or an automatic admin assignment. The lobby remains ownerless even when its first player arrives.
+**Both policies.** A host gains room controls only. Keep operator rights independent. Never infer ownership from slot zero, lowest latency, the last packet received, a client-provided flag or an automatic admin assignment. Lobby players never acquire ownership by entry order. The [Avalon lobby specification](Avalon-Lobby-and-Cascade-Transfers.md#commands-and-native-dialogs) separates the system host shown to clients from the authority of the initiating operator or rule.
 
 ### Control adapters
 
