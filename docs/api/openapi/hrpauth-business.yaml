@@ -1595,6 +1595,32 @@ paths:
         '200':
           description: Unified response with a boolean data.active.
         '403': { $ref: '#/components/responses/Error' }
+  /internal/oauth/desktop/status:
+    post:
+      summary: Check the parent authorization of a native game session
+      description: |
+        Level 2. Only the dedicated ops.token.verify service registered in
+        oauth2.desktop_verifiers for this resource may check a family.
+        Provide the stored family_id, owner UUID and resource. Returns
+        data.active only while the matching authorization and owner are
+        active. Family IDs cannot authorize game access by themselves.
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [family_id, uuid, resource]
+              properties:
+                family_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+                uuid: {type: string, pattern: '^[a-f0-9]{32}$'}
+                resource: {type: string, format: uri}
+      responses:
+        '200': {description: Success with data.active boolean}
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /internal/verify-token:
     post:
       summary: Resolve an OAuth2 access token (internal, service-to-service)
