@@ -1,5 +1,7 @@
 # Gyllir socket transport v2
 
+The deployed verifier described here is Cascade. The [standalone Avalon target](../Cascade/Avalon-Lobby-and-Cascade-Transfers.md#authenticate-at-the-entry-point) implements the same server role directly. Its own service principal and destinations must be recognized by Gyllir. A proxied Avalon relies on verified session forwarding. Keep the v2 framing unchanged.
+
 For Gyllir use the TLS transport and bounded JSON framing from [Arena transport v1](../Cascade/RW-Arena-Transport-v1.md). On the verified TLS socket exchange the existing hello, challenge and ready shapes with `v: 2`. Errors also carry `v: 2`. The frame version is fixed for the life of that connection. Receiving another version ends the attempt.
 
 The initial hello names the exact lobby returned by [the directory](../../api/openapi/armorial-rw-business.yaml#/paths/~1v1~1lobbies). A transfer hello also includes `previous_attempt_id`. Cascade generates an attempt ID and a random challenge independently for every socket. It registers the challenge digest with its configured Gyllir API before writing the challenge to the game connection. If registration fails, the attempt ends.
