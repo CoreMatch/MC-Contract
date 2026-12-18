@@ -6,6 +6,9 @@ info:
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
     independent surfaces of the same logical issuer.
+    CoreUser accepts bound SamuelClient user tokens for https://gyllir.mcnb.dev
+    with rw.profiles on profile operations and rw.launch on exchange or revoke.
+    Bind derived game sessions to the verified family and check its activity.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
     Standalone account operations are gated by

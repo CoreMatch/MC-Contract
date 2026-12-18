@@ -118,7 +118,9 @@ paths:
       description: >
         Authentication: none up front (the user is redirected to an
         interactive decision step). Idempotent validation of the query
-        parameters; no state is written.
+        parameters; no state is written. The public samuel-desktop client requires
+        S256 and an exact http://127.0.0.1:{port}/oauth/callback redirect with
+        an explicit ephemeral port. Its only parent scope is desktop.exchange.
       responses:
         '200': { description: Success }
         '400': { $ref: '#/components/responses/Error' }
@@ -128,15 +130,54 @@ paths:
       description: >
         Authentication: the user's session/consent context established by
         `/oauth/authorize`. Idempotency: each approval issues a fresh
-        single-use authorization code.
+        single-use authorization code. For samuel-desktop supply a signed-in
+        WebUI user bearer and JSON client_id, redirect_uri, code_challenge,
+        code_challenge_method, state and scope. Return code, state and redirect_uri
+        in data. Password-only approval is unavailable for this client.
       responses:
         '200': { description: Success }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /oauth/desktop/session:
+    post:
+      summary: Control the current SamuelClient authorization or Arena lease
+      description: |
+        Level 1. Supply the desktop parent bearer to open, renew or close
+        a lease. Open replaces the current lease and returns data.lease_id.
+        Renew the same live lease every 10 seconds. Expiry is 30 seconds.
+        Close is idempotent. Revoke takes only the family's revocation-only
+        handle, works after logout and returns success for unknown handles.
+        Revocation ends all descendant authority. Failures use oauth_invalid_grant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [open, renew, close, revoke]}
+                lease_id: {type: string}
+                revoke_handle: {type: string}
+      responses:
+        '200': {description: Success with lease_id for open or renew}
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
   /oauth/token:
     post:
       summary: OAuth2 token endpoint
       description: >
+        SamuelClient additionally supports urn:ietf:params:oauth:grant-type:token-exchange.
+        The public samuel-desktop client supplies a parent subject_token,
+        subject_token_type urn:ietf:params:oauth:token-type:access_token, scope
+        and one resource. https://arena.mcnb.dev requires arena.play and lease_id,
+        https://ha.mcnb.dev accepts minecraft.profiles and minecraft.launch,
+        https://gyllir.mcnb.dev accepts rw.profiles and rw.launch. Child access
+        lasts at most 300 seconds and cannot refresh or delegate. Parent
+        responses add subject (Core UUID), refresh_until (RFC3339) and
+        revoke_handle. The handle is stable across rotation. Parent access
+        permits only desktop exchange and lease control. Success fields
+        are inside the business envelope data object.
         Supported grants: `authorization_code` (PKCE S256), `refresh_token`,
         `client_credentials`. Service clients calling `client_credentials`
         are the built-in super client (credentials from core config
@@ -160,7 +201,7 @@ paths:
         non-super client configured in `oauth2.service_token_resources`
         must provide its exact HTTPS `resource` identifier and may request
         only its granted RW scopes. Such tokens have no targeted user and
-        do not authorize legacy Core endpoints. Other clients cannot request
+        do not authorize legacy Core endpoints. Other client_credentials callers cannot request
         a resource or receive RW scopes in unbound tokens.
         Before rolling back to a Core binary that predates resource
         enforcement, stop bound token issuance and remove all bound token
@@ -181,6 +222,10 @@ paths:
                 type: object
                 required: [access_token, expires_in, token_type]
                 properties:
+                  subject: { type: string }
+                  refresh_until: { type: string, format: date-time }
+                  revoke_handle: { type: string }
+                  issued_token_type: { type: string }
                   access_token: { type: string }
                   refresh_token:
                     type: string
@@ -1559,6 +1604,11 @@ paths:
         user; service tokens (client_credentials) resolve to their scope
         set without a user. Idempotent read.
 
+        For desktop children the dedicated verifier registered for the
+        exact resource supplies resource and token. The response adds client_id,
+        resource and family_id to the human result. Validate account and
+        family at each use and require a live lease for Arena. Reject desktop
+        tokens in unbound mode. The family_id is a non-secret correlation ID.
         For resource-bound RW tokens supply the exact expected `resource`
         in the body. This mode requires a dedicated non-super, unbound
         OAuth2 service bearer with `ops.token.verify`; manage and human
@@ -1872,6 +1922,9 @@ components:
       required: [grant_type]
       properties:
         grant_type: { type: string }
+        subject_token: { type: string }
+        subject_token_type: { type: string }
+        lease_id: { type: string }
         client_id: { type: string }
         client_secret: { type: string }
         code: { type: string }
