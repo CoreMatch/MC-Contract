@@ -4,8 +4,8 @@
 
 ## Player experience
 
-1. Open SC. Choose Minecraft or Rusted Warfare in the same window. Minecraft offline play and RW Original work without Core, a keychain or Arena. Online Armorial play uses one browser sign-in and separate game profile selections.
-2. Open MCA. It connects to the running, signed-in SC on this machine. If unavailable, show “请打开 SamuelClient 并登录，然后重试。” with Retry. A locked vault, unsupported version or rejected peer gets a specific recovery action. No automatic SC launch, browser sign-in, password form or guest fallback in MCA.
+1. Open SC. Choose Minecraft or Rusted Warfare in the same window. Minecraft offline play and RW Original work without Core or Arena. Online Armorial play uses one browser sign-in and separate game profile selections.
+2. Open MCA. It connects to the running, signed-in SC on this machine. If unavailable, show “请打开 SamuelClient 并登录，然后重试。” with Retry. An unreadable session file, unsupported version or rejected peer gets a specific recovery action. No automatic SC launch, browser sign-in, password form or guest fallback in MCA.
 3. MCA gets one short Arena access token at connection and keeps it in Go memory until expiry or session loss. It calls Arena directly. Renewal uses the same live SC session. A match or rejoin sends a credential-free Minecraft handoff to SC.
 4. Quitting SC, signing out or switching the active account immediately disconnects MCA. Cancel pending work and require a new connection. Closing a window to a still-running tray process counts as running. Exiting MCA only releases its own session.
 5. Every RW path starts inside SC. Remove the entire RW surface from MCA, including shortcuts and redirects.
@@ -16,7 +16,7 @@ Use one SC repository, Wails host, React shell, installer and signed release per
 
 | Owner | Responsibilities |
 | --- | --- |
-| SC host | Navigation, account selection, OS vault, Core OAuth, local Arena session, handoff dispatch, download scheduling, process observation, diagnostics and OTA |
+| SC host | Navigation, account selection, local session file, Core OAuth, local Arena session, handoff dispatch, download scheduling, process observation, diagnostics and OTA |
 | Minecraft | Existing instances, Java selection, loaders, mods, packs, offline and independent Microsoft flows, HA profile selection, Yggdrasil sessions, BedWars launch |
 | RW | Steam discovery and manual directory, build checks, Original and Gyllir online modes, profile management, injector, launch locking and readiness |
 | MCA | Matchmaking, social features, rankings, match history, handoff sender and transient Arena session |
@@ -33,9 +33,19 @@ Register a dedicated public native client, proposed ID `samuel-desktop`. Provisi
 
 Bind an ephemeral IPv4 loopback listener before opening the trusted authorization page. Register only `http://127.0.0.1:{port}/oauth/callback` with a variable port for this client. Match the complete actual redirect at redemption. Bind a random single-use state and verifier to issuer, callback and pending attempt. Reject mismatches, duplicate parameters and stale callbacks. Cancel after five minutes or on replacement. Close the listener on completion. Keep the existing matchcore scheme exclusively for handoff.
 
-Use [Core OAuth](../../api/openapi/hrpauth-business.yaml) authorization and token operations. Store the rotating refresh token only in Secret Service or Windows Credential Manager, keyed by issuer, client and verified subject. Keep access tokens in Go memory. Exclude these secrets from SQLite, portable data, file fallback, web storage, telemetry and crash reports. A missing vault permits a clearly identified memory-only login. A locked existing entry requires unlock or explicit fresh login.
+Use [Core OAuth](../../api/openapi/hrpauth-business.yaml) authorization and token operations. Use Core's 14-day inactivity window from issuance or successful rotation. Refresh on legitimate demand, with no idle keepalive.
 
-Use Core's 14-day inactivity window from issuance or successful rotation. Refresh on legitimate demand, with no idle keepalive. Serialize refresh per family across processes. Atomically replace the vault record before publishing the new generation. On uncertain rotation, failed replacement or invalid grant, block reuse of the old value, discard derived state and require fresh authorization. Transient failures before submission permit retry within the existing deadline. Reject stale completions after account changes.
+### Portable session storage
+
+SC uses one local file backend for persistent credentials. Remove OS credential store dependencies, including go-keyring, probes, fallback selection, status UI and live keychain tests. Startup, migration, login, renewal and logout must work without Secret Service or Windows Credential Manager. MCA never reads SC's files.
+
+Resolve `<DataDir>/auth/session.json` using SC's portable data directory beside the executable, with the existing per-user `~/.hrpml` location for read-only installations. Keep one authoritative path across restarts. If an existing session becomes inaccessible, surface a storage error and retry action. Never silently select a second copy. The file contains plaintext secrets. Moving the portable folder transfers the login. Exclude auth files from exports, support bundles and diagnostics.
+
+Store a versioned JSON record with one optional active account (trusted issuer, client ID, verified subject, refresh token, expiry and generation), rotation state and pending revocation handles. Validate issuer and client against trusted configuration before use. Keep Core access, game and MCA tokens in memory only. Store profile choices separately in SQLite. Never persist passwords or expose credentials through WebView storage, bindings or logs.
+
+Use a private directory and files (0700 and 0600 on Linux, current-user ACL on Windows), including temporary files. Reject unsafe links and ownership. Serialize mutations with a process lock on a stable sibling file. Reload under lock, verify generation, write a private temporary file in the same directory, flush, atomically replace and sync directory metadata where supported. Recover only from the committed record. Report failed persistence and allow retry without claiming a saved login.
+
+Before submitting a rotation, durably mark the generation pending so a crash cannot replay a consumed token. Commit the replacement before publishing the new generation. Restore the previous ready state only on proven non-submission. On uncertain submission, interrupted rotation, invalid grant or lost replacement, block the old token, discard derived state and require fresh authorization. Reject stale completions after logout or account changes.
 
 ## Delegation contract proposals
 
@@ -84,13 +94,13 @@ SC keeps exactly one Armorial account. Changing it requires sign-out followed by
 
 Both games support multiple profiles per owner. Store a last selection per issuer, subject and game. Allow free selection among owned profiles without reauthorizing or disconnecting MCA. Switching affects subsequent launches only. Revalidate at spawn, serialize against selection changes, and cancel stale work. An active game retains its original identity. Show a picker if the remembered profile is gone. A BedWars assignment can require a specific profile for that launch without rewriting the player's default.
 
-On logout increment the local authorization generation first, cancel outstanding exchanges, close MCA channels, clear active selections and remove the saved refresh token. Request immediate Core family revocation, including all game descendants. If offline, report remote revocation as unconfirmed. Store a pending revocation only with a narrowly scoped revocation-only handle in the OS vault and retry on connectivity. A new login receives a distinct family. No pending cleanup may revoke the replacement.
+On logout increment the local authorization generation first, cancel outstanding exchanges, close MCA channels, clear active selections and atomically replace the active record with a family-specific revocation-only handle in the pending list. Remove the refresh token in that same write. Request immediate Core family revocation, including all game descendants. On acknowledgement remove the matching handle and delete the file when empty. If offline, report remote revocation as unconfirmed and retry on connectivity. On local write failure disconnect immediately, attempt remote revocation and explicitly report incomplete disk cleanup. A new login receives a distinct family. No pending cleanup may revoke the replacement.
 
 ## Local session protocol v1
 
 Use a persistent authenticated local stream. On Linux use a Unix socket in a private user runtime directory with mode 0600 and peer credentials. On Windows use a local-only named pipe with a logon SID ACL and process identity checks. Enforce a single SC owner per login session. Authenticate both ends before accepting requests.
 
-Verify the live peer's OS identity, session, process lifetime and running executable against a signed release manifest pinned to the expected product, platform, version and digest. Bind checks to stable process and file handles, recheck on reconnect, and reject unverifiable peers, PID reuse and substituted paths. Official SC and MCA builds connect silently. Publish independently verifiable signatures for both products with the installed artifacts, including after OTA. Development uses separate binaries, keys, endpoints and vault namespaces. Production ignores development overrides. This authenticates the release image under normal OS isolation. A compromised user session capable of injecting into a trusted process exceeds that guarantee.
+Verify the live peer's OS identity, session, process lifetime and running executable against a signed release manifest pinned to the expected product, platform, version and digest. Bind checks to stable process and file handles, recheck on reconnect, and reject unverifiable peers, PID reuse and substituted paths. Official SC and MCA builds connect silently. Publish independently verifiable signatures for both products with the installed artifacts, including after OTA. Development uses separate binaries, keys, endpoints and data directories. Production ignores development overrides. This authenticates the release image under normal OS isolation. A compromised user session capable of injecting into a trusted process exceeds that guarantee.
 
 Use length-prefixed UTF-8 JSON with a four-byte big-endian length, 64 KiB maximum, strict schemas and a five-second handshake deadline. Reject duplicate keys, unknown operations, stale generations and unsolicited replies. Every request has version, operation and unique request ID. Bind the session ID and generation to the connection after hello. No caller-selected resource, account, scope, filesystem path or executable.
 
@@ -113,7 +123,7 @@ Arena checks live lease validity on every delegated admission through Core, bypa
 
 1. Finalize additive OpenAPI schemas for native registration, delegation, verification, family revocation and lease operations, Yggdrasil exchange and Gyllir acceptance. Include errors, fixtures, audience-negative tests and the business API drift check. Obtain owner review before any breaking shared interface change.
 2. Deploy Core and recipient support across all replicas. Provision trusted resources, scopes, browser callback, peer signing keys and release manifests. Verify rejection of cross-resource, legacy and service credentials before distributing clients.
-3. Release SC through existing OTA first. Preserve portable Minecraft data, instances, mods and Java selections. Migrate non-secret account hints only. Require browser sign-in for HA. Retire legacy HA game secrets from the SC keychain and file fallback after migration without deleting unrelated data. Handle old RWL paths and old SC-only installs idempotently.
+3. Release SC through existing OTA first. Preserve portable Minecraft data, instances, mods and Java selections. Migrate non-secret account hints only. Require browser sign-in for HA. Remove obsolete HA entries from legacy `tokens.json` atomically while preserving unrelated records. Never import old game tokens as OAuth credentials. Old OS keychain entries remain unused and untouched, including during uninstall. Handle old RWL paths and old SC-only installs idempotently.
 4. Release MCA with manual connect and no RW components. Default both releases to the new flows. Stop publishing standalone RWL for this channel. An older SC receives an actionable update message. A rollback keeps the last compatible signed pair available and drains delegated sessions before reverting server support. Never restore discarded credentials.
 
 ## Release acceptance
@@ -123,11 +133,12 @@ Run with installed signed builds and real player entry points. Capture versions,
 | Scenario | Required observation |
 | --- | --- |
 | Clean install and OTA from previous SC | One shell, existing Minecraft library, valid RWL directory adopted, correct Linux injector after update, original files intact |
-| Browser login and restart | One saved owner, second factor in browser, wrong callback rejected, vault-only restoration, memory-only fallback clearly visible |
-| Rotation | Concurrent game and MCA demand causes one refresh. Lost response cannot reuse the old secret. Fourteen days of inactivity requires login. |
+| Browser login and restart | One saved owner, second factor in browser, wrong callback rejected, automatic file restoration after restart on Linux without Secret Service and Windows without Credential Manager |
+| Storage and migration | Verify portable move, read-only installation, private file permissions, invalid JSON, denied write, no OS credential dependencies or probes, and no legacy secret resurrection. |
+| Rotation | Concurrent game and MCA demand causes one refresh. Crash before and after replacement and lose a refresh response. Verify no consumed token is replayed. Fourteen days of inactivity requires login. |
 | Profile isolation | Switch between two profiles in each game independently. Verify actual identities on join, unchanged running processes and continuous MCA login. |
 | MCA cold start | With SC absent or signed out show manual recovery. With SC ready obtain one token. Multiple ordinary requests cause zero extra acquisitions. Expiry causes one new acquisition. |
-| Quit, kill, logout and switch | MCA disconnects on local channel loss, including during refresh and queued handoff. No stale results appear. Verify explicit revoke and crash lease expiry on another server replica. |
+| Quit, kill, logout and switch | MCA disconnects on local channel loss, including during refresh and queued handoff. No stale results appear. Verify explicit revoke and crash lease expiry on another server replica. Restart after offline logout and verify only revocation handles survive until acknowledgement. |
 | Trust failures | Reject unsigned, wrong-product, tampered, wrong-user and development peers. Reject Arena token at Core business, Yggdrasil and Gyllir endpoints. Inspect logs, WebView storage and upgrade remnants. |
 | Minecraft | Launch offline and online, complete a real BedWars handoff and rejoin with the assigned profile. Reject expired, duplicate and wrong-owner requests. |
 | RW | From SC exercise Original and online launch, rename an incompatible profile, open Multiplayer, join and reconnect. Check failed readiness and revoked grants. |
