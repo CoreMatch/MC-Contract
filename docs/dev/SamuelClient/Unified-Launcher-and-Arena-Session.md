@@ -1,6 +1,6 @@
 # SamuelClient unified launcher and Arena desktop session
 
-**Design draft · 2026-12-18.** Target for the next coordinated desktop release. SamuelClient (SC) keeps its product identity, install channel and signed OTA. MatchCore Arena desktop (MCA) remains a separate matchmaking application. RW Launcher (RWL) functionality moves into SC. This proposal defines future behavior. The linked OpenAPI files govern deployed HTTP interfaces.
+**Implementation target · 2026-12-18.** Target for the next coordinated desktop release. SamuelClient (SC) keeps its product identity, install channel and signed OTA. MatchCore Arena desktop (MCA) remains a separate matchmaking application. RW Launcher (RWL) functionality moves into SC. The linked OpenAPI files govern deployed HTTP interfaces.
 
 ## Player experience
 
@@ -29,11 +29,11 @@ Ship Minecraft and MCA integration on Linux and Windows amd64. Package RW on its
 
 ## Core authorization
 
-Register a dedicated public native client, proposed ID `samuel-desktop`. Provision it through Core deployment alongside the existing site client. No bundled secret or service grant. Use the system browser, authorization code and S256 PKCE per [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700). Core owns passwords, consent and second factors.
+Register a dedicated public native client, client ID `samuel-desktop`. Provision it through Core deployment alongside the existing site client. No bundled secret or service grant. Use the system browser, authorization code and S256 PKCE per [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) and [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700). Core owns passwords, consent and second factors.
 
 Bind an ephemeral IPv4 loopback listener before opening the trusted authorization page. Register only `http://127.0.0.1:{port}/oauth/callback` with a variable port for this client. Match the complete actual redirect at redemption. Bind a random single-use state and verifier to issuer, callback and pending attempt. Reject mismatches, duplicate parameters and stale callbacks. Cancel after five minutes or on replacement. Close the listener on completion. Keep the existing matchcore scheme exclusively for handoff.
 
-Use [Core OAuth](../../api/openapi/hrpauth-business.yaml) authorization and token operations. Use Core's 14-day inactivity window from issuance or successful rotation. Refresh on legitimate demand, with no idle keepalive.
+Use [Core OAuth](../../api/openapi/hrpauth-business.yaml) authorization and token operations. Use the 14-day inactivity window specific to samuel-desktop from issuance or successful rotation. Refresh on legitimate demand, with no idle keepalive.
 
 ### Portable session storage
 
@@ -41,17 +41,19 @@ SC uses one local file backend for persistent credentials. Remove OS credential 
 
 Resolve `<DataDir>/auth/session.json` using SC's portable data directory beside the executable, with the existing per-user `~/.hrpml` location for read-only installations. Keep one authoritative path across restarts. If an existing session becomes inaccessible, surface a storage error and retry action. Never silently select a second copy. The file contains plaintext secrets. Moving the portable folder transfers the login. Exclude auth files from exports, support bundles and diagnostics.
 
-Store a versioned JSON record with one optional active account (trusted issuer, client ID, verified subject, refresh token, expiry and generation), rotation state and pending revocation handles. Validate issuer and client against trusted configuration before use. Keep Core access, game and MCA tokens in memory only. Store profile choices separately in SQLite. Never persist passwords or expose credentials through WebView storage, bindings or logs.
+Store a versioned JSON record with one optional active account (trusted issuer, client ID, verified subject, refresh token, expiry and generation), rotation state and pending revocation handles. Validate issuer and client against trusted configuration before use. Keep Core access, Armorial-derived game and MCA tokens in memory only. Store profile choices separately in SQLite. Never persist passwords or expose credentials through WebView storage, bindings or logs.
+
+For independent Microsoft login, keep device codes, refresh tokens and exchanged native sessions inside Go. The WebView may show a verification URI and user code, associate an opaque flow ID with a pending operation and store display metadata with an account reference. Preserve existing Microsoft records in the private local `tokens.json` file. Keep them separate from the Armorial refresh family and never use them for an Arena handoff.
 
 Use a private directory and files (0700 and 0600 on Linux, current-user ACL on Windows), including temporary files. Reject unsafe links and ownership. Serialize mutations with a process lock on a stable sibling file. Reload under lock, verify generation, write a private temporary file in the same directory, flush, atomically replace and sync directory metadata where supported. Recover only from the committed record. Report failed persistence and allow retry without claiming a saved login.
 
 Before submitting a rotation, durably mark the generation pending so a crash cannot replay a consumed token. Commit the replacement before publishing the new generation. Restore the previous ready state only on proven non-submission. On uncertain submission, interrupted rotation, invalid grant or lost replacement, block the old token, discard derived state and require fresh authorization. Reject stale completions after logout or account changes.
 
-## Delegation contract proposals
+## Delegation contract
 
-The current Core grant list and resource-bound **service** verification do not specify desktop user delegation. Extend them before enabling the new clients. Use [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) token exchange at `POST /oauth/token`. Only the SC backend presents the refresh token, only to the refresh grant. Exchange the resulting short Core access token.
+Use [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) token exchange at `POST /oauth/token`. Only the SC backend presents the refresh token, only to the refresh grant. Exchange the resulting short Core access token.
 
-| Requested resource | Proposed scopes | Recipient and output |
+| Requested resource | Allowed scopes | Recipient and output |
 | --- | --- | --- |
 | Configured Arena HTTPS identifier | `arena.play` | MCA receives an Arena-only human access token via local IPC |
 | Configured Yggdrasil HTTPS identifier | `minecraft.profiles minecraft.launch` | SC obtains the selected Minecraft game session |
@@ -59,7 +61,7 @@ The current Core grant list and resource-bound **service** verification do not s
 
 Send client ID, token-exchange grant URN, subject token, access-token type URN, one fixed resource and an allowed scope subset. Derive all targets from trusted deployment configuration. Reject actor delegation, service users, arbitrary audiences, scope escalation, disabled accounts and chained exchanges. Limit the SC parent to exchange and self-session control. Refuse it at ordinary business endpoints.
 
-Return access token, issued token type, Bearer type, granted scope and expires_in. Proposed child lifetime is five minutes capped by remaining authorization, with no refresh token. Bind each child to the human subject, issuer, client, resource, scopes, authorization family and active desktop session. Rotate parent access independently of live children. Explicit revocation invalidates the relevant descendants.
+Return access token, issued token type, Bearer type, granted scope and expires_in. Maximum child lifetime is five minutes capped by remaining authorization, with no refresh token. Bind each child to the human subject, issuer, client, resource, scopes, authorization family and active desktop session. Rotate parent access independently of live children. Explicit revocation invalidates the relevant descendants.
 
 Extend Core's internal verification for bound human tokens. Authenticate the recipient service and enforce its registered resource, exact issuer, client, human subject, scopes, session status and expiry. Return verified UID and UUID. Reject these tokens on legacy unbound verification paths. Enforce recipient checks across all replicas, including caches. Preserve existing OAuth wire conventions and use the standard business envelope for new business operations. Register final operation schemas and stable errors in MC-Contract before implementation.
 
@@ -68,7 +70,7 @@ Extend Core's internal verification for bound human tokens. Authenticate the rec
 
 ### Minecraft
 
-Use the bound Minecraft access token to read the owner's profiles through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Propose a Level 1 `POST /player/session/exchange` accepting selected profile UUID and a per-session client token. Validate the bound human token and recheck ownership and status. Return a native Yggdrasil access token, client token, selected profile and expiry in data. Bind the session to that profile and authorization family. Prevent native refresh from extending revoked authority. Pass only the native game session to the existing Minecraft launch service. Keep the native authenticate and Microsoft protocols compatible for existing consumers.
+Use the bound Minecraft access token to read the owner's profiles through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Use a Level 1 `POST /player/session/exchange` accepting selected profile UUID and a per-session client token. Validate the bound human token and recheck ownership and status. Return a native Yggdrasil access token, client token, selected profile and expiry in data. Bind the session to that profile and authorization family. Prevent native refresh from extending revoked authority. Pass only the native game session to the existing Minecraft launch service. Keep the native authenticate and Microsoft protocols compatible for existing consumers.
 
 For BedWars, retain the delivery ID, nonce, expiry, assignment and join validation of the existing handoff. Pin the sender session at receipt and recheck it before spawn. Require the assigned Minecraft profile under that owner. Missing or incompatible profiles open a correction path and expire with the assignment. Never substitute an offline account. Deduplicate retries by handoff ID. The match payload contains no login secrets. Use the live connection for the new MCA sender, with no cold-start invocation. Preserve legacy receiver compatibility separately.
 
@@ -108,6 +110,7 @@ Use length-prefixed UTF-8 JSON with a four-byte big-endian length, 64 KiB maximu
 | --- | --- |
 | hello | Negotiate v1 and build compatibility. Return session ID, generation and non-secret account display details. |
 | arena.acquire | At MCA startup or expiry, return one Arena access token, expiry and verified subject to the Go peer. Deduplicate parallel requests within the session. |
+| arena.expired | After an explicit server expiry rejection, replace the cached grant once over the same session. Coalesce concurrent rejections of the same token. |
 | minecraft.handoff | Deliver the validated assignment for this session. Return delivery state and handoff ID. |
 | disconnect / invalidated | End this session, invalidate the generation and close the stream. EOF has the same local effect. |
 
@@ -115,7 +118,7 @@ MCA starts disconnected. Missing SC or login leads to manual Retry. Version and 
 
 ### Server enforcement and failure bounds
 
-For Arena only, propose a Core lease per authenticated IPC connection. SC opens it with its own parent access, supplies the lease ID on Arena exchange, renews every 10 seconds while connected and closes on disconnect. Core binds it to the family and session generation, expires it after 30 seconds without renewal and rejects revival after expiry or close. Close is idempotent and wins over concurrent renewal. The child cannot renew its own lease. Other game sessions are independent of this lease.
+For Arena only, use a Core lease per authenticated IPC connection. SC opens it with its own parent access, supplies the lease ID on Arena exchange, renews every 10 seconds while connected and closes on disconnect. Core binds it to the family and session generation, expires it after 30 seconds without renewal and rejects revival after expiry or close. Close is idempotent and wins over concurrent renewal. The child cannot renew its own lease. Other game sessions are independent of this lease.
 
 Arena checks live lease validity on every delegated admission through Core, bypassing positive verification caches. Fail closed on verification outage. Recheck long-lived streams at least every 10 seconds. Normal shutdown requests close before exit. MCA detects process death through pipe closure without waiting for token expiry. After a crash or network partition a copied token could remain usable remotely for up to the remaining 30-second lease. A completed server mutation cannot be undone by disconnect. Measure these separately from immediate local logout.
 
@@ -125,6 +128,10 @@ Arena checks live lease validity on every delegated admission through Core, bypa
 2. Deploy Core and recipient support across all replicas. Provision trusted resources, scopes, browser callback, peer signing keys and release manifests. Verify rejection of cross-resource, legacy and service credentials before distributing clients.
 3. Release SC through existing OTA first. Preserve portable Minecraft data, instances, mods and Java selections. Migrate non-secret account hints only. Require browser sign-in for HA. Remove obsolete HA entries from legacy `tokens.json` atomically while preserving unrelated records. Never import old game tokens as OAuth credentials. Old OS keychain entries remain unused and untouched, including during uninstall. Handle old RWL paths and old SC-only installs idempotently.
 4. Release MCA with manual connect and no RW components. Default both releases to the new flows. Stop publishing standalone RWL for this channel. An older SC receives an actionable update message. A rollback keeps the last compatible signed pair available and drains delegated sessions before reverting server support. Never restore discarded credentials.
+
+### Release signing
+
+The desktop workflows produce unsigned candidates. On the signing host, run `packaging/peer-release.sh <product> <tag> <candidate-directory> <new-output-directory>` from SC with product `SamuelClient` or `MatchCoreArena`. Use the final `publish` argument for a verified release tag. The signing key stays outside the repository and CI. Sign the final stripped executable, verify each embedded Ed25519 manifest and create checksums and archives from those bytes. Use the same signed SC bytes for the stable OTA manifest. Check the peer signature and expected version before quitting for OTA and verify the image again before replacement.
 
 ## Release acceptance
 
