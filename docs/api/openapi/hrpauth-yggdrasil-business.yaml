@@ -3,7 +3,11 @@ info:
   title: HRPAuth Yggdrasil Business API
   version: 2.0.0
   description: >
-    GET /player/profiles also accepts a desktop grant for https://ha.mcnb.dev with minecraft.profiles.
+    GET /player/profiles, POST /texture/get, POST /texture/upload/{uuid} and
+    DELETE /texture/delete/{uuid}/{type} also accept a desktop grant for
+    https://ha.mcnb.dev with minecraft.profiles. Only the authenticated
+    owner's active profiles can be modified. Game-only desktop sessions
+    cannot manage textures.
     Unified specification for HRPAuth-Yggdrasil-API business interfaces
     (textures, game accounts, Mojang proxy, Microsoft-login mapping, and
     contract-first lazy migration). Version 2.0.0 adopts Model B: premium
