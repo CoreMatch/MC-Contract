@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.12.0
+  version: 1.13.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -77,6 +77,10 @@ paths:
                     type: string
                     enum: [v1]
                     description: This backend accepts the trusted session state operation.
+                  lobbyWorkflow:
+                    type: string
+                    enum: [v1]
+                    description: This backend can own the lobby chooser.
         "403":
           $ref: "#/components/responses/TrustForbidden"
         "503":
@@ -198,6 +202,62 @@ paths:
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
         "410": { $ref: "#/components/responses/BackendError" }
+  /sessions/{sessionID}/lobby-step:
+    post:
+      operationId: advanceLobbyWorkflow
+      description: >-
+        Trusted proxy control operation for the designated lobby. Use the
+        same peer binding as forwarded-state and require a current signed-in
+        session. Cascade supplies eligible public listings and available
+        creation capacity. Avalon owns paging, input validation, text and
+        action selection. Cascade resolves and executes the returned action
+        against its live directory and rechecks target admission. An input
+        consumes exactly one active prompt revision. Do not retry input on
+        an uncertain response. Open a fresh prompt when the player retries.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event, capacity, rooms]
+              additionalProperties: false
+              properties:
+                event: { type: string, enum: [open, input, unavailable, creation_failed, goto] }
+                prompt: { type: integer, minimum: 1, maximum: 2147483647 }
+                input: { type: string, maxLength: 256 }
+                capacity: { type: string, enum: [unsupported, full, available] }
+                rooms:
+                  type: array
+                  maxItems: 256
+                  items:
+                    type: object
+                    required: [code, title, players, maxPlayers]
+                    additionalProperties: false
+                    properties:
+                      code: { type: string, minLength: 1, maxLength: 128 }
+                      title: { type: string, maxLength: 128 }
+                      players: { type: integer, minimum: 0 }
+                      maxPlayers: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Render the prompt or message and execute only the returned action.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [action]
+                properties:
+                  action: { type: string, enum: [prompt, stay, create, join] }
+                  text: { type: string }
+                  prompt: { type: integer, minimum: 1, maximum: 2147483647 }
+                  code: { type: string, maxLength: 128, description: Exact lookup input for a join action. }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
   /sessions/{sessionID}/battleroom-guidance:
     put:
       operationId: confirmBattleroomGuidance
