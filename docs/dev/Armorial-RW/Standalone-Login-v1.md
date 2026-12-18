@@ -4,6 +4,8 @@
 
 The [RW OpenAPI 0.4.0](../../api/openapi/armorial-rw-business.yaml) defines requests, responses and authentication. All eleven account operations are marked `x-planned`. See the [error registry](../../api/error-codes.md), [Core OpenAPI](../../api/openapi/hrpauth-business.yaml) and [parent specification](Specification-Draft.md). RW-Launcher at `a079eaa` still contacts Core directly. This document specifies the migration and makes no claim of runtime support.
 
+The [online profile startup specification](Online-Lobbies-and-Invitations.md#online-profile-startup) defines name eligibility and migration for both providers. Keep historical names readable and offer rename before a new launch.
+
 ## Establish trust before entering credentials
 
 1. Provision only `api_root`, an absolute HTTPS root including any fixed path prefix. Reject userinfo, query, fragment, ambiguous paths and redirects. The production value remains unset. With no root, keep stock launch available and make no authentication requests. Only a trusted configuration change can replace the root.

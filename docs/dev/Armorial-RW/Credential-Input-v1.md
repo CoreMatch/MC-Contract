@@ -75,6 +75,8 @@ Send one frame per process. The initial draft's single-use `ticket` field is ret
 4. Install the build-specific settings hooks before readiness. Ensure the engine uses the selected values after loading, on save and when computing its first registration digest. Keep `networkClientIdMachineKey` handling local. A machine change must not cause a new random client UUID for this online profile. Leave `networkServerId` under stock server control. Never write credentials to preferences or send machine keys to the issuer.
 5. Signal readiness and let RW main proceed. The native client ID remains an input to the game's registration digest. Only a successful connection proof authorizes the server's verified identity projection.
 
+Apply the [online profile startup rules](Online-Lobbies-and-Invitations.md#online-profile-startup) before readiness. The online nickname is read-only. Require an owner rename for a legacy name that cannot round-trip through build 176. Keep the same profile ID and leave Original untouched.
+
 An isolated Linux build 176 test used synthetic preferences and the bundled JVM. The engine loaded the supplied name and UUID. Calling `j.ad.Z()` with a stale machine key replaced the UUID, while the matching-key case preserved it. This checks engine behavior only. Agent acceptance must additionally cover the running game.
 
 ## Conformance cases

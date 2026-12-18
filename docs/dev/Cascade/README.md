@@ -20,6 +20,10 @@ independently developed Rusted Warfare backend.
   keeps the short-code and lobby endpoints separate so that a stale lobby
   entry cannot bypass a switch to code-only access.
 
+## Online lobby specification
+
+[Online RW lobbies, profile startup and Gyllir invitations](../Armorial-RW/Online-Lobbies-and-Invitations.md) defines the follow-up to the Avalon lobby split, including the system host, issuer registration, private joins, stock behavior and acceptance matrix.
+
 ## Design draft
 
 [Avalon lobby and Cascade transfers](Avalon-Lobby-and-Cascade-Transfers.md)
