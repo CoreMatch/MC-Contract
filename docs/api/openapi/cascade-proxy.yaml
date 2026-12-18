@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Proxy Management API
-  version: 1.6.0
+  version: 1.7.0
   description: >
     HTTP management surface of the Cascade edge proxy itself (the backend
     control plane it forwards to is specified separately in
@@ -696,6 +696,22 @@ paths:
                 requestId: { type: string, minLength: 1, maxLength: 128 }
                 sourceSessionId: { type: string, format: uuid }
                 targetBackendId: { type: string, minLength: 1, maxLength: 128 }
+                extensions:
+                  type: object
+                  additionalProperties: false
+                  required: [tournament]
+                  description: >-
+                    Requires the corresponding namespace grant and a live
+                    receiver at the destination. No extension data appears
+                    in the reconnect packet or transfer receipt.
+                  properties:
+                    tournament:
+                      type: object
+                      additionalProperties: false
+                      required: [fixture, team]
+                      properties:
+                        fixture: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
+                        team: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
                 room:
                   type: object
                   additionalProperties: false

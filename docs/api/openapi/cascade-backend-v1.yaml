@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.15.0
+  version: 1.16.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -81,6 +81,11 @@ paths:
                     type: string
                     enum: [v1]
                     description: This backend can own the lobby chooser.
+                  transferNamespaces:
+                    type: array
+                    uniqueItems: true
+                    items: { type: string, enum: [tournament] }
+                    description: Namespaces with an available and authorized receiver.
                   admissionStatus:
                     type: string
                     enum: [v1]
@@ -262,6 +267,40 @@ paths:
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
+  /sessions/{sessionID}/transfer-context:
+    post:
+      operationId: deliverSessionTransferContext
+      description: >-
+        Trusted proxy control operation. Require the same forwarding peer, a
+        current signed-in binding and the exact room instance. Call once
+        after forwarding the account state and before native registration.
+        Deliver only to the authorized destination plugin. Do not retry an
+        uncertain delivery. Missing or invalid acknowledgement fails
+        the transfer. Context conveys no admission or host grant.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [playerId, roomCode, roomCreatedAt, expiresAt, fixture, team]
+              properties:
+                playerId: { type: string }
+                roomCode: { type: string }
+                roomCreatedAt: { type: string, format: date-time }
+                expiresAt: { type: string, format: date-time }
+                fixture: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
+                team: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
+      responses:
+        "204": { description: The receiver acknowledged context for this live session. }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
+        "503": { $ref: "#/components/responses/BackendError" }
   /sessions/{sessionID}/admission:
     get:
       operationId: getSessionAdmission

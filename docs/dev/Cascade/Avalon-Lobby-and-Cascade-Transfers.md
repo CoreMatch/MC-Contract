@@ -58,7 +58,7 @@ Keep the [player room lifecycle](Cascade-Relay-Rooms-Spec.md) and competition po
 
 Commands, prompts, the current Avalon, authorized plugins and external services converge on one Cascade operation. Authorized services can call Cascade directly without an online lobby plugin. Separate permission to request a transfer from permission to observe events or veto a route. Limit each caller to its permitted players, source servers, destinations and parameter namespaces. A backend normally acts on its own live sessions. Cross-server control requires an explicit service grant.
 
-The [Cascade transfer API](../../api/openapi/cascade-proxy.yaml) defines the exact room request and caller-scoped receipt. The [Avalon admission lookup](../../api/openapi/cascade-backend-v1.yaml) provides confirmation independently of player guidance. Additional parameters and completion notifications require their own negotiated contract.
+The [Cascade transfer API](../../api/openapi/cascade-proxy.yaml) defines the exact room request and caller-scoped receipt. The [Avalon admission lookup](../../api/openapi/cascade-backend-v1.yaml) provides confirmation independently of player guidance. Transfer context is delivered to the authorized target plugin before registration. The first namespace is `tournament`. Completion notifications still require a separate contract.
 
 ### Example request
 

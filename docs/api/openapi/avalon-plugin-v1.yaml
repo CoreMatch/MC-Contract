@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Avalon Plugin Contract
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Versioned contract between the Avalon governance server (caller) and
     out-of-process plugins (HTTP servers). v1.0.0 (2026-11-07): initial
@@ -560,6 +560,46 @@ paths:
           description: Ack (any 2xx; body ignored, signature verified).
         default:
           description: "Non-ack: Avalon retries per the delivery guarantee."
+  /v1/transfers/context:
+    post:
+      operationId: receiveTransferContext
+      description: >-
+        Directed signed callback. Avalon sends it only to the locally
+        granted plugin advertising the namespace. Handle the delivery ID
+        idempotently until expiry and echo it in the signed acknowledgement.
+        The session may still be denied or disconnect before admission.
+        Discard unused context at expiry. Team is a hint and grants no access.
+      security: [{ avalonSignature: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AvalonTimestamp"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deliveryId, namespace, playerId, roomCode, roomCreatedAt, expiresAt, fixture, team]
+              properties:
+                deliveryId: { type: string, format: uuid }
+                namespace: { const: tournament }
+                playerId: { type: string }
+                roomCode: { type: string }
+                roomCreatedAt: { type: string, format: date-time }
+                expiresAt: { type: string, format: date-time }
+                fixture: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
+                team: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
+      responses:
+        "200":
+          description: Signed acknowledgement. Only accepted true permits continuation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveryId, accepted]
+                properties:
+                  deliveryId: { type: string, format: uuid }
+                  accepted: { type: boolean }
+
 components:
   securitySchemes:
     avalonSignature:
@@ -677,6 +717,11 @@ components:
         version:
           type: string
           description: Plugin version, free form.
+        transferNamespaces:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [tournament] }
+          description: Directed transfer context schemas supported by the plugin.
         events:
           type: object
           description: >-
