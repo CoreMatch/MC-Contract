@@ -1344,6 +1344,40 @@ paths:
                         $ref: '#/components/schemas/MatchmakingStatus'
         '401': { $ref: '#/components/responses/Error' }
 
+  /api/rw/matchmaking/assignment/{coreUuid}:
+    get:
+      operationId: readRWMatchmakingAssignment
+      summary: Read the formed assignment of an authenticated Core account
+      description: >-
+        OPS-only RW integration endpoint. Resolves a compact Core account UUID
+        to a participant UID using the Armorial account lookup. The resulting
+        assignment uses the ordinary formed-group lifetime and room reservation
+        rules. Unknown accounts return assigned false. The identifier is the
+        account UUID established by the RW entry point.
+      tags: [Matchmaking]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: coreUuid
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9a-f]{32}$" }
+      responses:
+        '200':
+          description: Current valid assignment or assigned false.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MatchAssignment'
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+
   /api/matchmaking/assignment/{uuid}:
     get:
       summary: Query a player's current formed-group assignment (OPS only)
