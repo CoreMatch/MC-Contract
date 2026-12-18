@@ -11,3 +11,17 @@ The initial hello names the exact lobby returned by [the directory](../../api/op
 The injector approves through its own configured Gyllir API using its launch ID and bearer. The entry point consumes through its configured API using the original registration data. A 202 response means the client approval is still pending. The entry point sends ready only after successful consumption and returns the same socket to the native protocol. The ready frame carries the exact attempt ID and ports eligible for a subsequent transfer. Standalone Avalon advertises an empty transfer port array and accepts an initial hello for its local lobby. It requires a fresh initial proof for a new inbound socket. The ready frame conveys no reusable grant. A transfer creates a new socket and repeats the full proof. The bearer never enters a game frame.
 
 LAN and explicit host and port input use stock networking. The [planned Direct Join code flow](Specification-Draft.md#gyllir-directory-and-invitations) requires Gyllir resolution before dialing. It does not extend the v2 lobby hello to accept arbitrary room selectors. A selected directory row or authorized transfer that fails requires a new user action. It cannot retry as stock or switch to v1.
+
+## Standalone Avalon configuration contract
+
+| Input | Binding |
+| --- | --- |
+| `standaloneGyllir.apiURL`, `coreURL`, `issuer` | The Gyllir HTTPS resource and issuer and the Core HTTPS entry point. |
+| `standaloneGyllir.deployment`, `clientID`, `lobby`, `host`, `port` | The source's deployment ID, proof service client, lobby and advertised game endpoint. The proof service credential uses `rw_challenge_register` and `rw_challenge_consume` on the Gyllir resource. |
+| `standaloneGyllir.certificate`, `privateKey` | The game TLS certificate and private key. The certificate must cover the advertised game hostname. |
+| `standaloneGyllir.projection.listen`, `resource`, `backendID` | The loopback projection listener, HTTPS OAuth resource and backend identifier supplied in the Gyllir source. The HTTPS projection root routes the projection path to this listener. |
+| `standaloneGyllir.projection.readerClientID`, `verifierClientID` | The Gyllir reader with `rw_lobby_read` on the projection resource and Avalon's Core introspection client with `ops.token.verify`. Use separate principals for the reader, verifier and proof service. |
+| `AVALON_STANDALONE_GYLLIR_CORE_SECRET`, `AVALON_STANDALONE_GYLLIR_PROJECTION_SECRET` | The proof service and Core introspection client secrets, respectively. |
+| `AVALON_STANDALONE_GYLLIR_IDENTITY_KEY` | A persistent 32-byte hexadecimal identity key. Retain it across restarts to keep effective player IDs stable. |
+
+The Gyllir v2 source uses the existing `cascade_client_id` field for the entry point's proof service principal. For standalone Avalon set it to `standaloneGyllir.clientID`. The remaining bindings are the source's matching `deployment_id`, `lobby_id`, `host`, `port`, `backend_id`, projection root and reader resource and client. An Enhanced standalone source advertises no transfer ports.
