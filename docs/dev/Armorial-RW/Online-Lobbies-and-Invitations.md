@@ -71,3 +71,105 @@ Follow [credential input v1](Credential-Input-v1.md) for all launch providers. K
 5. Emit the existing readiness line once and then enter RW main. On validation, isolation, parsing, write or hook failure, show a localized actionable reason, release resources and stop before readiness and main. Never fall through to Original. Store no bearer, challenge or machine identifier in diagnostics. Never persist online credentials in RW settings.
 
 Pin the validated identity for the run. On detecting a changed canonical binding, require a new launch before another online connection. A rename on the next launch updates the same file. A disabled or revoked profile cannot obtain a fresh proof. Normal TCP cannot attest to online profile ownership or enforce remote revocation by itself. The native digest still uses the selected client UUID and the native server UUID. Keep Enhanced's issuer- and deployment-scoped effective identity distinct from that digest and from local account login.
+
+## Gyllir directory and code authority
+
+### Registration and ownership
+
+One public entry represents a Cascade deployment or a standalone Avalon. A downstream Avalon sends inventory and state changes to its Cascade only. The publisher exposes the reachable game ingress and holds the authority to translate public destination references into trusted internal bindings. Never register a downstream port, child loopback address, service URL, operator secret or reservation handle as a public route.
+
+Authenticate the publisher as a service scoped to the issuer, deployment, publisher type, permitted stable lobby IDs and allowed public endpoints. Validate DNS names, ports, advertised capabilities and build against that grant. Publication, Enhanced verification and transfer initiation are separate permissions. Reject an unrecognized endpoint or a publisher attempting to replace another owner's registration. Credential rotation preserves the authorized owner. Revocation immediately removes eligibility and invalidates pending selections. Gyllir never fetches arbitrary publisher-supplied URLs.
+
+| Record | Key and lifetime | Required state |
+| --- | --- | --- |
+| Publisher | Issuer and deployment, durable through restarts | Principal binding, kind, approved endpoints, current writer epoch, health and last accepted revision |
+| Lobby | Issuer, publisher and stable public lobby ID | Durable code reservation, current route generation, localized label, endpoint, build, mode and lease |
+| Room | Publisher, opaque destination ID and unique room generation | Parent public entry, exact route binding held by publisher, access policy, live state and renewable code lease |
+| Selection | Random opaque reference for one resolved join | Issuer, publisher, destination, generation, route revision, endpoint, mode, build, source, expiry and consumption state |
+| Transfer | Prerequisite's server-side request and ticket | Source session, actor, player, target instance, authorized parameters, mode, deadline and final outcome |
+
+A new writer obtains a higher epoch through an authenticated takeover. Fence the previous writer. Accept monotonic revisions within an epoch. Equal revision and identical content return the original result. Reject changed content at the same revision. Keep withdrawal tombstones so delayed heartbeats cannot resurrect a closed generation. On restart reconcile against the authoritative live inventory before accepting joins. A partial or failed inventory read cannot delete an unrelated publisher's entries.
+
+### Allocation, renewal and expiry
+
+- Accept exactly one ASCII letter and four ASCII digits. Trim surrounding whitespace and uppercase the ASCII letter. Preserve leading zeros. Allocate uniformly from the issuer's available pool of 260,000 values. Publishers cannot supply a preferred code. Enforce unique ownership of each code and one active code per destination transactionally across replicas. Retry collisions within a bounded budget, then report unavailability. Never evict an existing assignment.
+- A lobby code belongs to the stable public lobby ID. Keep its durable reservation across lease expiry, restarts, address changes under the same authority and replacement of the downstream lobby. While offline it cannot resolve. On rebinding, invalidate old selections and require a fresh registration before the same text resolves to the new generation. Decommission explicitly before releasing the reservation.
+- A room code belongs to one generation. A repeated request for that live generation returns the existing assignment. A visibility change preserves it. Closing, disabling external access or losing the authoritative instance invalidates it. During a temporary outage suspend resolution. A verified renewal of the same generation may reclaim its reserved code before retirement. A recreated room must obtain a new assignment.
+- Proposed timing uses a 5-second heartbeat and a 15-second freshness deadline measured by Gyllir, with immediate withdrawal on explicit closure. Treat the deadline as exclusive. A route is usable only while the publisher, destination and underlying route evidence are all fresh. Never extend stale backend evidence by sending a healthy proxy heartbeat.
+- Proposed reuse policy quarantines retired codes for at least 24 hours and beyond the last outstanding lease, cache, proof, selection and transfer deadline. Exclude the last code for a reused slot on its next generation. A finite short code can eventually be reassigned. Never treat a saved string as permanent proof of a room's identity. Show the freshly resolved destination before dialing and bind every issued selection to the exact generation.
+- Persist ownership, epoch, assignments, expiry, quarantine and consumption consistently. Use server time and atomic comparisons for races. Loss of authoritative state stops new allocation and resolution until reconciled. No locally minted substitute, official fallback or second active allocator is permitted.
+
+### Public visibility and admission
+
+| Destination | Internet list | Code lookup | Additional checks |
+| --- | --- | --- | --- |
+| Healthy public lobby | Yes | Yes | Current lobby route accepts new arrivals |
+| Newly admitted creator's room | No | Yes after registration | Confirm the creator is seated first |
+| Published player room | Yes | Yes, unchanged code | Current host has successfully published |
+| Delegated room | Only `code-and-lobby` | `code-only` or `code-and-lobby` | Explicit access policy and exact instance binding |
+| Disabled, missing delegated policy, closing or retired | No | No | Invalidate pending joins |
+| Full, stale, incompatible or no longer joinable | No eligible row | No new join | Keep reservation according to its lifecycle |
+
+Use [exact-room binding](../Cascade/Cascade-Backend-v1.md#exact-room-binding-for-publication), including the expected room code and creation time or an equally strong negotiated generation. Reject ambiguity, missing instance support or a route that only reaches a generic backend. Keep the backend's internal room code separate from the public invitation. Evaluate lobby fullness separately from child-room eligibility. A full waiting room cannot prevent a direct join to an open child through a healthy ingress. A failed ingress prevents all routes through it.
+
+Respect `chatDiscoverable` separately for in-game browsing. Exclude private player rooms from every browse, count, search, autocomplete and page result. Never expose a code in anonymous internet rows. A host's `/publish` request changes the same live instance. Recheck ownership, generation and authorization at commit. Report success only after Gyllir acknowledges the listing and Avalon confirms its state. On an uncertain result reconcile by request ID. Do not allocate a new code or report the room private until withdrawal is confirmed. On a visibility reduction immediately reject joins from stale public selections even if the code path remains allowed.
+
+### Service operations for the next contract revision
+
+These are logical operations and field requirements for the versioned OpenAPI work. Existing paths retain their published schemas. Apply the unified business response envelope with `data` on success and `meta.request_id` for tracing. Reject unknown privileged fields, malformed IDs, conflicting duplicates and oversized input. All service writes are authenticated and idempotent by principal and request ID. Keep codes and selection handles out of URLs, analytics and access logs.
+
+| Operation | Caller and input | Result |
+| --- | --- | --- |
+| Register or resume | Level 2 publisher, deployment, public lobby ID, endpoint, supported protocol revisions, build and mode | Authorized writer epoch, reservation, deadline and renewal interval |
+| Upsert or renew | Level 2 publisher, epoch, revision, destination, generation, state, capacity, occupancy, access, label, route revision and evidence age | Accepted revision, expiry and private active assignment for the owner where applicable |
+| Withdraw or reconcile | Level 2 owner, epoch, identity, generation and expected revision | Terminal or suspended state, authoritative accepted revision and outstanding owned records for recovery |
+| Browse | Level 0, build, supported capabilities and optional opaque cursor | Issuer, observation time, expiry, snapshot ID, eligible rows and next cursor |
+| Select public row | Level 0, snapshot, row ID, observed generation, mode, endpoint and build | Fresh matching destination and single-use selection or stale result |
+| Resolve invitation | Level 0 online adapter with code and build, or Level 2 entry with authenticated publisher scope for stock input | Eligible destination and selection. The scoped variant returns no foreign result or owner information |
+| Bind selection | Level 2 designated entry, opaque selection, actual endpoint, connection mode and request correlation | Atomically claimed exact destination for this connection only. No identity grant |
+| Prove Enhanced destination | Scoped verifier registration and consumption plus the existing launch credential on client approval only | Fresh socket-bound approval for the selected destination or authorized transfer |
+
+The last operation preserves the [existing credential audiences](Credential-Input-v1.md). A level 1 human bearer cannot substitute for a launch or service credential. Use the [registered errors](../../api/error-codes.md) for invalid input (`rw_request_invalid`), authorization (`rw_auth_refused`), unavailable selection (`rw_selection_invalid`), expired or conflicting attempts (`rw_attempt_expired`, `rw_attempt_conflict`) and unavailable dependencies (`rw_dependency_unavailable`). Use localized UI detail where safe. Throttle repeated misses by source, publisher and session where available. Bound concurrent lookups and outstanding handles. Do not reveal a foreign or private room through distinct missing-code responses. A short code is discoverable by guessing and provides no security guarantee beyond unlisted discovery. Retain bans, passwords, plugin policy and all admission checks.
+
+### Native internet list
+
+Refresh on Multiplayer open, explicit Refresh and page navigation. Keep a bounded snapshot with stable ordering and a unique destination tie-breaker. Proposed limits are 64 rows and 64 KiB per page. Bind each cursor to the issuer, snapshot, filters and expiry. Restart refresh on expiry. Never silently truncate a deployment to the first page. Keep the existing 15 UTF-16 unit label bound and encode row text safely for the native list. Include an opaque row ID, kind, public server label, destination label, generation, public host and port, occupancy, capacity, game build, mode and supported transport revision. Exclude player data, internal IDs and private routes.
+
+Apply only the latest refresh on the UI thread. Preserve independent LAN rows. Remove managed rows on failure and distinguish a valid empty list from an unavailable authority. A partial failure removes affected destinations only. Bind selection to the row identity even when rooms share a host, port or title. Revalidate on confirmation. A stale row cannot silently redirect to another generation. The v1 lobby-only projection stays available to existing readers with its original size, schema and filtering rules.
+
+## Joining and transferring
+
+### Input dispatch
+
+Intercept `Root.joinServerFromPopup` and equivalent reconnect and saved-address paths before native Relay expansion. Dispatch an exact normalized invitation to the configured Gyllir only. Report malformed Relay-shaped input locally. Preserve literal host and port, IPv4, bracketed IPv6 and LAN behavior independently. Reject official Relay aliases, stock lookup tokens and user-entered internal selectors. Never treat a code miss as a host, perform an official DNS lookup or retry another transport. Store no invitation or ticket in native address history. Explicit raw addresses confer no Gyllir identity and cannot downgrade a failed Enhanced attempt.
+
+The stock lobby prompt is local to its public entry. Pass the code through the authenticated entry-scoped resolver. A code from another Cascade or standalone Avalon receives the same unavailable message as an unknown code. Never reveal its address, redirect or forward local credentials. The modified Direct Join path can resolve across public entries of the same issuer through a new user-initiated connection. It carries no previous entry's account session or operator privileges.
+
+### Exact join sequence
+
+1. Resolve a code or revalidate a public row over the trusted issuer connection. Confirm label, entry, endpoint, mode and build. Pin the selected generation. Allocate a random, short-lived one-use selection with at least 128 bits of entropy. Proposed lifetime is 30 seconds to begin the connection. Discard rejected, cancelled or superseded selections. Begin a fresh resolution after expiry.
+2. **Normal.** Dial the exact public endpoint using native TCP. Carry only an opaque versioned selection reference in the optional preregistration query. Consume it at the authorized entry and strip it before setting the trusted backend query. Never put a bearer, reusable code, credential, raw backend name or creator grant in that selector. Native transport offers no confidentiality or verified online identity. A stolen reference cannot substitute for login.
+3. **Enhanced.** Use a new negotiated transport revision for exact destinations. Require the proof below before native registration. Carry the validated selection in connection state. Reject a native query that attempts to replace the selection. Never require private rooms to be listed publicly to pass verification.
+4. Bind a pending intent at ingress to the live connection, route, generation, source and selected mode. Complete any required account login or claim using the prerequisite's prompt ownership rules. Keep the intent under a separate bounded authentication deadline. Cancel on disconnect, identity change, denial or timeout. Resume exactly once after success. Do not seat the player in the waiting room, run the chooser or let an automatic plugin assignment override an explicit selection.
+5. Recheck current lease, access path, endpoint, identity policy and instance after login. For proxy ingress use the exact backend bind and authenticated session forwarding. Standalone applies equivalent checks locally. Target Avalon alone decides final capacity, bans, passwords, plugin rules and engine admission. A selection, lookup or successful proof reserves no seat.
+6. On confirmed admission send the current invitation state. On refusal close the pending route, release reservations and show the reason. Keep an existing source session when possible. Never silently select a different destination. An explicit return after a completed match follows the prerequisite.
+
+### Enhanced exact-destination transport
+
+Keep v2 lobby framing unchanged. Propose v3 using the [same bounded TLS framing](Socket-Transport-v2.md) for both publisher types. Advertise the revision per eligible route. Reject unsupported revisions before dialing. A v3 session cannot fall back to v2, Normal or Original.
+
+| Stage | Required binding |
+| --- | --- |
+| Hello | Version, actual public host and port, stable public entry ID and exactly one initial selection or authorized transfer reference. Transfers also supply the previous consumed attempt ID. |
+| Register | The authorized verifier claims the selection or validates the transfer, checks listener and generation and registers a fresh attempt and challenge digest with Gyllir. Bind issuer, deployment, route revision, destination, build and mode. |
+| Challenge and approval | The adapter checks the current socket and expected destination. Send the launch credential only to its pinned Gyllir. Bind approval to the attempt, challenge, selected reference, launch and profile. No game server receives the bearer. |
+| Consume and ready | Atomically consume once for the original verifier. Recheck route, launch and account eligibility. Pending is never success. Return the matching attempt ID and allowed transfer ports. Preserve buffered native bytes. Close on mismatch, timeout or replay. |
+| Reconnect | Accept packet 178 only from the current session to an allowed public listener of the same entry. Validate the server-side transfer ticket and repeat the proof on the new socket. Require continuity of profile and launch. |
+
+Replace the current lobby-only initial eligibility test for this revision with exact selection validation. The issuer can verify a private destination using its active code resolution without exposing the room in browse results. Validate both the adapter and ingress selector parsers together. Existing `~goto~` and `~hosted~` handling cannot by itself authorize an Enhanced join. Extend the trusted transfer operation to cover hosted creators, guests, plugin requests, authorized services and return trips. Retain all server-side parameters and their namespace checks. Only the authorized destination receives them.
+
+### Creation, publication and return
+
+Avalon opens the localized chooser and accepts `new`, `list`, stay, commands, dialogs and plugin requests. Cascade selects an eligible manager and coordinates the [reservation lifecycle](../Cascade/Avalon-Lobby-and-Cascade-Transfers.md#create-join-and-return). Standalone selects locally. Transfer the creator on a scoped reservation before an invitation exists. Use the authenticated internal route for Enhanced creator proof. Never expose a temporary public listing. After target admission obtain the private assignment and notify the creator. If registration is uncertain, reconcile the same request before retrying. On definitive failure to activate a new invitation room, report failure, return the creator and reclaim the instance. Do not strand a newly created room without an invitation.
+
+Guests use the same admission path. On creator departure or match completion stop new admissions first, revoke the assignment and cancel pending joins. Record withdrawals for retry if Gyllir is unreachable. Return players using the normal authorized transfer path, then reclaim the instance. An existing admitted game may continue through a directory outage. Expire stale UI state and refuse new operations that need Gyllir, including fresh Enhanced proofs. A failed return gives a clear reconnect instruction. Never transfer to a different entry automatically.
