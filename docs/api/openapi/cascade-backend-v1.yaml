@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.11.0
+  version: 1.12.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -73,6 +73,10 @@ paths:
                     type: string
                     pattern: "^[a-f0-9]{64}$"
                     description: SHA-256 of the shared command catalog when the backend has enabled slash-only cutover.
+                  forwardedSession:
+                    type: string
+                    enum: [v1]
+                    description: This backend accepts the trusted session state operation.
         "403":
           $ref: "#/components/responses/TrustForbidden"
         "503":
@@ -153,6 +157,47 @@ paths:
           $ref: "#/components/responses/BackendError"
         "503":
           $ref: "#/components/responses/BackendError"
+  /sessions/{sessionID}/forwarded-state:
+    put:
+      operationId: updateForwardedSession
+      summary: Update the account state of an already bound game connection
+      description: >-
+        Trusted proxy control operation. Require the same pinned TLS client
+        certificate as the game socket or the same allow-listed loopback peer
+        when both listeners share a host. Open listeners cannot accept this
+        operation. The path and update are scoped to this backend. Check the
+        bound player ID and accept increasing revisions, including anonymous
+        updates on logout. The same revision and payload are idempotent.
+        Discard state on close and stop using it when it expires. Maximum
+        lifetime is 30 seconds. Keep the legacy identity JWT unchanged.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [backendId, playerId, revision, expiresAt, method, locale]
+              properties:
+                backendId: { type: string, minLength: 1, maxLength: 128 }
+                playerId: { type: string, minLength: 1, maxLength: 128 }
+                revision: { type: integer, format: int64, minimum: 1 }
+                expiresAt: { type: string, format: date-time }
+                method: { type: string, enum: [anonymous, local, enhanced] }
+                locale: { type: string, maxLength: 32 }
+                clientIp:
+                  type: string
+                  maxLength: 45
+                  description: Optional player IP observed on proxy ingress. Never the proxy peer or an address supplied by the player.
+      responses:
+        "204": { description: State accepted or already applied. }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "409": { $ref: "#/components/responses/BackendError" }
+        "410": { $ref: "#/components/responses/BackendError" }
   /sessions/{sessionID}/battleroom-guidance:
     put:
       operationId: confirmBattleroomGuidance
