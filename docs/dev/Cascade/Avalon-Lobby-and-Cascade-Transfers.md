@@ -1,0 +1,134 @@
+# Avalon lobby and Cascade transfers
+
+**Prerequisite specification · 2026-12-18.** The owner approved the responsibilities below. The example payload, delivery protocol and migration sequence are proposals. The [backend contract](Cascade-Backend-v1.md) and published OpenAPI definitions still govern deployed traffic. This specification precedes the lobby host, agent preferences and [Gyllir discovery](../Armorial-RW/Specification-Draft.md#gyllir-directory-and-invitations) work.
+
+## Responsibilities
+
+Cascade assigns one downstream Avalon as its lobby through `default_backend_id`. An ordinary connection without an explicit destination enters this lobby. Keep its resident Avalon Helper and waiting room. A player who stays in the lobby can chat, use commands and reopen the chooser without starting a match.
+
+| Component | Owns |
+| --- | --- |
+| Cascade | Public connections, authentication at proxy ingress, active session lookup, the network's backend and room directory, selection of eligible targets, and execution of transfers. It relays game messages and dialogs. |
+| Lobby Avalon | Lobby state, localized messages, commands, interactive dialogs, room browsing, creation and join workflows. It asks Cascade to select a destination and displays the outcome. |
+| Target Avalon | Local capacity, reservations, exact room instances, visibility, admission, permissions, seats, host grants, match lifecycle and cleanup. Its Helper runs the engine. |
+| Standalone Avalon | Direct ingress, authentication, local directory and room operations, admission, and its own Gyllir registration. It runs without Cascade or MatchCoreArena. |
+| Gyllir | Internet discovery across publishers, centrally assigned short codes, and Enhanced connection proofs. Cascade publishes its network. A standalone Avalon publishes itself. |
+| Cascade plugins and authorized services | Optional routing policy and independent transfer requests. The MatchCoreArena (MCA) plugin owns assignment lookup and mapping. |
+
+Cascade can run without MCA, its credentials, libraries, configuration or services. A proxy still needs a reachable downstream Avalon to admit a player to its lobby. An unavailable lobby must never silently turn an ordinary connection into a join to an unrelated server.
+
+## Authenticate at the entry point
+
+Both products support the same player-facing authentication functions. Select the implementation by deployment. A backend listener expects a trusted proxy. A standalone listener handles clients directly. Failed forwarding must never turn a proxied connection into a standalone one.
+
+| Path | Authentication | Local enforcement |
+| --- | --- | --- |
+| Via Cascade | Cascade verifies Enhanced connections, handles native account login and claim where applicable, and gates unauthenticated traffic. | Avalon verifies the forwarded session, checks login state before chat, commands and room actions, and enforces local restrictions. Never ask for the player's password again downstream. |
+| Direct to standalone Avalon | Avalon performs the same ingress duties itself, including login, claim, chat gating and Enhanced verification. | The same Avalon applies local policy and admission. No proxy identity is required or accepted from a player. |
+
+Normal connections use native TCP. A local account login permits local actions under policy. Only a fresh Enhanced proof establishes Gyllir verification. Preserve a separate stock compatibility path. Never downgrade an unsuccessful Enhanced connection.
+
+### Forwarding and changes during a session
+
+Keep three facts separate. Binding the native game ID to the socket, authenticating the account and admitting the player to a room can complete at different times. For example, a stock player can finish registration before answering a login prompt. The five-second pending bind window cannot wait for that answer.
+
+- Preserve the [existing preamble and identity JWT](Cascade-Backend-v1.md#identity-jwt). Its subject identifies the game player. It excludes account UUIDs, login state and permissions. Existing verification of structural claims alone cannot establish the origin of new account assertions.
+- Propose a separate authenticated session update bound to the issuing Cascade, destination Avalon, session ID, effective player ID, monotonic revision and expiry. Supply the login state, verification method and locale. Use scoped player references where needed. Keep passwords, bearers, raw Core identifiers and operator grants out of the update, game packets and plugin events.
+- Authenticate the sending service and bind the update to the live connection. Keep transport peer and verified client addresses separate. Never apply a player's IP sanction to the proxy's address. An unverified address cannot drive a player IP sanction.
+- Propagate successful login, expiry, logout and revocation. Drop stale updates and invalidate outstanding prompts and pending actions after a session or identity change. Reject protected actions until the relevant state is current. A game UUID, cached display name or earlier room membership alone cannot authorize them.
+
+## Commands and native dialogs
+
+At proxy ingress Cascade handles account commands and its own authentication prompts. After login it passes lobby chat, commands and native dialogs to Avalon. In standalone mode the same transition occurs within Avalon. Keep one active prompt per connection. Bind replies to the issuing component, session, stage and prompt ID. Consume the reply once before invoking its handler. Discard delayed, duplicate and cross-stage replies. Never deliver an authentication reply to a plugin or room.
+
+Avalon owns `/rooms`, `/goto`, `/publish`, the `new`, `list` and stay actions, and invitation input. The current room's Avalon also handles navigation back to the lobby. A reserved proxy command or plugin handles only its own registered input. Denied or malformed invocations cannot fall through to a second handler. Maintain the [command catalog](Player-Command-Catalog.json) and negotiate compatible revisions across both services. Plan explicit forwarding aliases for previous qualified command forms during migration.
+
+A lobby system host can present actions for an authorized operator, plugin or rule. The owning shell checks the initiator's grant and records both initiator and executor. Presentation grants no authority. Never elect the first lobby player automatically. The later host specification covers the visible roster representation. Player-created rooms retain their creator's grant.
+
+## Create, join and return
+
+1. **Browse.** Avalon asks Cascade for a current view of eligible rooms. Cascade aggregates authenticated backend snapshots, excludes stale or ambiguous routes and preserves each room's owning backend and generation. Avalon controls the text and interaction. A private invitation has a separate lookup path and never appears in browse results.
+2. **Create.** The lobby Avalon validates the request and asks Cascade to select a capable Avalon manager. Cascade routes the reservation request to that manager. The manager atomically reserves capacity and starts the game instance and Helper. Reconcile an uncertain outcome against the same manager and request ID before any reselection. Publish the ready route internally only after verifying its generation and reachability.
+3. **Join.** A room code, list selection, plugin or authorized service can request a destination. Cascade resolves the registered backend and exact instance. The destination checks admission. Activate a newly created room only after creator admission. Avalon owns the invitation and publication workflow. In Gyllir mode the public entry point obtains the code from Gyllir. It remains stable when the creator publishes the room.
+4. **Return.** On closure Avalon withdraws the route and invitations, rejects pending joins, requests return to the designated lobby and reclaims the instance. Cascade performs returns through the same transfer operation. Suppress an immediate loop back to a completed assignment.
+
+Keep the [player room lifecycle](Cascade-Relay-Rooms-Spec.md) and competition policy independent. A hosted child currently binds loopback ports on the manager's machine. A remote Cascade must route through a reachable trusted manager or an explicitly registered private endpoint. Never interpret a remote manager's loopback address as a local destination.
+
+## Transfer operation
+
+Commands, prompts, the current Avalon, authorized plugins and external services converge on one Cascade operation. Authorized services can call Cascade directly without an online lobby plugin. Separate permission to request a transfer from permission to observe events or veto a route. Limit each caller to its permitted players, source servers, destinations and parameter namespaces. A backend normally acts on its own live sessions. Cross-server control requires an explicit service grant.
+
+### Example request
+
+An authorized plugin moves a player from the lobby to an existing instance of room R17. The caller's identity comes from service authentication. The example uses illustrative identifiers.
+
+```json
+{
+  "requestId": "move-902",
+  "sourceSessionId": "a87f320e-d62b-49aa-804e-c7afbad59228",
+  "targetBackendId": "avalon-b",
+  "room": {
+    "code": "R17",
+    "createdAt": "2026-12-18T04:00:00Z"
+  },
+  "extensions": {
+    "tournament": {
+      "fixture": "round-3",
+      "team": "red"
+    }
+  }
+}
+```
+
+A server-only transfer omits `room`. If a caller supplies just a room number, resolve and freeze its exact instance before redirecting. Use registered backend identifiers. Reject arbitrary network addresses. A service that starts from a scoped player reference must resolve a single current session and pin it for the request. A delayed request cannot follow the player into a replacement session.
+
+Validate extension ownership, supported schema and size before dispatch. Deliver each namespace only to its authorized receiver. An extension can suggest a team but cannot confer admission, operator status or a host grant. Store parameters server-side. Carry only a short-lived opaque handoff ticket in the client reconnect selector. Redact tickets and private parameters in logs.
+
+### Lifecycle and results
+
+| State | Evidence and action |
+| --- | --- |
+| Requested | Authenticate the caller and resolve the source session. Deduplicate by caller and request ID. Identical retries return the same receipt. Changed input conflicts. |
+| Accepted | Cascade confirms the current player, route, generation, policy and target readiness. Allow one transfer in flight per player session. Recheck after asynchronous decisions. |
+| Redirected | Cascade writes native packet 178 pointing to its own public ingress. Preserve the original session reference for correlation across the expected disconnect. |
+| Bound | On reconnect validate ticket, expiry, player, destination, generation and connection mode. Consume the ticket once. Bind the fresh target session and deliver the authorized parameters over the trusted service channel before room actions. |
+| Admitted | Target Avalon confirms the expected player in the exact room after engine, local and plugin checks. Only this result completes the transfer successfully. |
+| Rejected, failed or expired | Return a stable reason to the caller, clear pending state and reconcile reservations. A delayed success from an obsolete attempt cannot replace the current result. |
+
+Expose a receipt lookup for uncertain responses and a completion notification keyed by request ID. Preserve the existing `player.routed` meaning of packet written. A separate admission result must work independently of whether a player sees guidance. Before redirection, failures leave a connected player in place. After redirection, report failure explicitly and offer a bounded return to the lobby when possible. Never count that return as arrival at the requested room.
+
+For Enhanced transfers repeat socket verification against the previous authorized attempt and preserve the native server UUID compatibility check. Native account sessions must match their original player binding on reconnect. Do not infer continuity from a ticket or a nickname alone. Update the injector's accepted selector forms and Cascade's ingress checks together before using a new selector.
+
+## Matchmaking belongs to a Cascade plugin
+
+Retain automatic assignment lookup after authenticated lobby arrival. Move the MCA client, query credentials, target mapping, timeout, retry policy and assignment interpretation into a separately deployable Cascade plugin. The core exposes generic session events, directory lookup, transfer requests and receipts. Its build and startup must succeed with the MCA module, configuration and service absent.
+
+- Trigger once when both account authentication and lobby admission are confirmed, in either order. Ignore stale responses, transfer arrivals and returns already handled for the same assignment. A manual transfer and a late assignment compete for the same in-flight slot.
+- The plugin resolves the assignment's target through the Cascade directory and requests a transfer. Absence, timeout or an unknown target leaves an otherwise connected player in the lobby. The destination still verifies the player's eligibility for that room.
+- The [current MCA assignment API](../../api/openapi/matchcorearena-business.yaml#/paths/~1api~1matchmaking~1assignment~1{uuid}) specifies a Minecraft UUID. Define an authorized RW participant lookup or adapter before using it for RW profiles. Never substitute the RW digest or assume a Minecraft profile. Keep mapping inside the integration.
+- Migrate existing MCA-enabled deployments with the plugin installed, granted and active by default. Hand over the trigger once. Avoid duplicate queries from the old built-in and the plugin. Losing the plugin must leave ordinary Cascade routing available.
+
+## Design references and migration
+
+| Reference | Application to RW |
+| --- | --- |
+| [Velocity modern forwarding](https://docs.papermc.io/velocity/player-information-forwarding/) and [Paper's integrity check](https://github.com/PaperMC/Paper/blob/2e86cf03f6fbeb79bed754f70d06abdfcfc0b3f3/paper-server/src/main/java/com/destroystokyo/paper/proxy/VelocityProxy.java#L40-L70) | Authenticate at ingress and verify forwarded identity before use. RW also needs updates after native registration because login can occur later. |
+| [Paper login validation](https://github.com/PaperMC/Paper/blob/2e86cf03f6fbeb79bed754f70d06abdfcfc0b3f3/paper-api/src/main/java/io/papermc/paper/event/connection/PlayerConnectionValidateLoginEvent.java#L12-L24) | Keep target policy authoritative through final admission. |
+| [Velocity connection request](https://github.com/PaperMC/Velocity/blob/843a47e2a38325309cd66133149fc9a984f76bb8/proxy/src/main/java/com/velocitypowered/proxy/connection/client/ConnectedPlayer.java#L1443-L1496) and [transition handler](https://github.com/PaperMC/Velocity/blob/843a47e2a38325309cd66133149fc9a984f76bb8/proxy/src/main/java/com/velocitypowered/proxy/connection/backend/TransitionSessionHandler.java#L91-L158) | Serialize requests and distinguish redirection from arrival. RW reconnects the client and must correlate two sockets. |
+| [Paper plugin messaging](https://docs.papermc.io/paper/dev/plugin-messaging/) and [Velocity message handling](https://docs.papermc.io/velocity/dev/plugin-messaging/) | Retain backend-initiated transfers. Use authenticated service requests so external callers can act independently of game packets. |
+
+Before implementation, specify the additive interfaces in [Cascade proxy](../../api/openapi/cascade-proxy.yaml), [Avalon backend](../../api/openapi/cascade-backend-v1.yaml), [Cascade plugins](../../api/openapi/cascade-plugin-v1.yaml) and [Avalon plugins](../../api/openapi/avalon-plugin-v1.yaml). Existing callback contracts do not authorize calls in the reverse direction. Specify service scopes, event and receipt schemas, size limits, deadlines and registered errors there.
+
+Negotiate capabilities first. Move prompt ownership and command registration together for each compatible deployment. Existing sessions finish with their original owner. New sessions have one owner for each phase. Drain outstanding transfers and reservations before reverting ownership. Keep current wire semantics for existing consumers.
+
+## Acceptance
+
+| Exercise | Required observation |
+| --- | --- |
+| Cascade without MCA | Launch with no MCA dependency. Enter the designated Avalon with its resident Helper, stay, reopen the chooser, create, join, publish, close and return. No MCA requests occur. |
+| Standalone Avalon | Stop Cascade and MCA. Verify native login and claim, chat gating, Gyllir publication, code resolution and Enhanced proof directly with Avalon. |
+| Proxy authentication | Login once. Exercise delayed login, duplicate prompts, a stale reply across phases, logout, replay and wrong destination. No credentials reach lobby handlers or plugins. Local bans still apply. |
+| Two managers | Race the last slot, lose a reservation reply, replace a room under the same number and disconnect the creator. Confirm one reservation, correct cleanup and no stale admission. |
+| Independent callers | Exercise command, dialog, Avalon plugin, Cascade plugin and direct external request. Confirm delivery of allowed parameters only. Reject wrong scopes and expired or reused tickets. |
+| Competing requests | Race automatic assignment against manual navigation and an external transfer. Observe one winner, one redirect and one confirmed target membership. Reject obsolete results. |
+| Failure after redirect | Deny admission at the destination or disconnect before seating. The receipt cannot report success. Check recovery and absence of transfer loops in Normal, Enhanced and stock compatibility paths. |

@@ -22,6 +22,10 @@ independently developed Rusted Warfare backend.
 
 ## Design draft
 
+[Avalon lobby and Cascade transfers](Avalon-Lobby-and-Cascade-Transfers.md)
+defines the prerequisite split between lobby interactions, authentication,
+directory ownership, plugin requests and confirmed transfer outcomes.
+
 [Gyllir authentication and discovery](../Armorial-RW/Specification-Draft.md)
 proposes a launcher-independent successor to the Arena integration. It covers
 same-issuer verification, the stock compatibility boundary and the planned
