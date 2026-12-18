@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: HRPAuth Yggdrasil Business API
-  version: 2.0.0
+  version: 2.1.0
   description: >
     GET /player/profiles, POST /texture/get, POST /texture/upload/{uuid} and
     DELETE /texture/delete/{uuid}/{type} also accept a desktop grant for
@@ -835,6 +835,41 @@ paths:
       responses:
         '200': { description: Success }
         '401': { $ref: '#/components/responses/Error' }
+  /admin/profile-owner/{profile_uuid}:
+    get:
+      summary: Resolve an active Minecraft profile to its human Core account
+      description: >-
+        Requires an OAuth2 service bearer with ops.users.read. Arena checks
+        profile ownership before admitting a Minecraft player. The profile
+        identifier and Core UUID belong to different namespaces. A missing,
+        deleted, proxy or unlinked profile has no owner. Do not cache ownership
+        across assignments or substitute the input as a Core UUID.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: profile_uuid
+          required: true
+          schema: { type: string, pattern: '^[0-9a-fA-F]{32}$' }
+      responses:
+        '200':
+          description: Unified envelope containing the owning Core UUID or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { const: true }
+                  data:
+                    type: object
+                    required: [core_uuid]
+                    properties:
+                      core_uuid: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
   /admin/default-profile/{uuid}:
     get:
       summary: Read the current default Minecraft profile for a Core user
