@@ -28,6 +28,12 @@ Both products support the same player-facing authentication functions. Select th
 
 Normal connections use native TCP. A local account login permits local actions under policy. Only a fresh Enhanced proof establishes Gyllir verification. Preserve a separate stock compatibility path. Never downgrade an unsuccessful Enhanced connection.
 
+### Standalone native account entry
+
+A direct Avalon game listener with a configured Core account provider owns `/login`, `/claim` and `/logout`. It consumes credentials through private native input dialogs before any room command or plugin can see the reply. Assign a fresh prompt ID for each stage and consume each reply once. Block protected chat and room commands until the connection has signed in. This path does not consume or infer a Cascade session. The stock Relay flavor is a separate entry path.
+
+Use Core's existing service-scoped credential verification, claim and account-status operations. A claim that returns an existing account still needs the account's correct password and matching identity. Store the local game-ID-to-account link without credentials and never overwrite a link to another account. Require fresh sign-in on a new socket. Recheck account status during authenticated use. Pending Gyllir Enhanced verification and local account authentication use separate trust paths.
+
 ### Forwarding and changes during a session
 
 Keep three facts separate. Binding the native game ID to the socket, authenticating the account and admitting the player to a room can complete at different times. For example, a stock player can finish registration before answering a login prompt. The five-second pending bind window cannot wait for that answer.
