@@ -605,17 +605,22 @@ paths:
     get:
       operationId: readRWLobbyProjection
       summary: Read a private projection of the configured default lobby
-      description: Level 2 scoped OAuth2 service token, scope rw_lobby_read. No addresses, room codes or member details are exposed. A snapshot of a different backend is not a substitute.
+      description: >-
+        Level 2 resource-bound OAuth2 service token with scope rw_lobby_read and
+        the configured directory reader client ID. Cascade serves the configured
+        downstream lobby. Standalone Avalon uses this same representation for
+        its local lobby with no transfer ports. The projection contains only
+        lobby identity, status and capacity data.
       security: [{ rwServiceBearer: [] }]
       responses:
         '200':
           description: The current projection. A trustworthy but non-joinable lobby remains an observation.
           headers:
             X-Armorial-RW-Issuer:
-              description: Present on an Gyllir v2 deployment. Must match the satellite's configured issuer.
+              description: Present on a Gyllir v2 deployment. Must match the satellite's configured issuer.
               schema: { type: string }
             X-Armorial-RW-Verification-Version:
-              description: Present on an Gyllir v2 deployment. Legacy Arena projections omit this header.
+              description: Present on a Gyllir v2 deployment. Legacy Arena projections omit this header.
               schema: { const: '2' }
           content:
             application/json:

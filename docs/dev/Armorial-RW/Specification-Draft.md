@@ -222,7 +222,7 @@ The existing [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml), [C
 | Arena `POST /api/rw/approval` | Satellite `POST /v1/session/join` using a delegated level 1 RW bearer. |
 | Arena `POST /api/rw/service/challenges/{register,consume}` | Satellite server checks, level 2. Use resource-bound service principals with `rw_challenge_register` and `rw_challenge_consume`. |
 | Arena `POST /api/rw/bindings/{status,decision}` and `POST /api/rw/service/bindings/pending` | Legacy ownership workflow only. No equivalent needed for a connection-scoped mapping. |
-| Cascade `GET /api/rw/lobby-projection` | Retain on Cascade. Satellite reads with a distinct level 2 principal bound to the destination Cascade and `rw_lobby_read`. |
+| Cascade or standalone Avalon `GET /api/rw/lobby-projection` | The satellite reads with a distinct level 2 principal bound to the publisher and `rw_lobby_read`. |
 | Cascade `POST /api/rw/bindings/decision` | Keep isolated for legacy decisions. Do not grant the new service binding-write scopes. |
 
 - Use dedicated Core verifier credentials for `/internal/verify-token`. Check human subject separately from service token resource, operation scope and verified client identity. The Core resource feature at `b104e4b` applies to service tokens. It does not automatically create a player session restricted to RW.
