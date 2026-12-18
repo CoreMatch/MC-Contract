@@ -9,7 +9,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Backend Contract
-  version: 1.13.0
+  version: 1.14.0
   description: >-
     Versioned control API between the Cascade proxy and an independent game
     backend. v1.1 (2026-11-04): backend trust strategies (open/ip/pinned;
@@ -81,6 +81,10 @@ paths:
                     type: string
                     enum: [v1]
                     description: This backend can own the lobby chooser.
+                  admissionStatus:
+                    type: string
+                    enum: [v1]
+                    description: The trusted peer can query admission independently of player guidance.
         "403":
           $ref: "#/components/responses/TrustForbidden"
         "503":
@@ -258,6 +262,34 @@ paths:
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
         "409": { $ref: "#/components/responses/BackendError" }
+  /sessions/{sessionID}/admission:
+    get:
+      operationId: getSessionAdmission
+      description: >-
+        Trusted proxy control operation. Require the same peer as the bound
+        game socket under the forwarded-state trust strategy. A game identity
+        bind alone is pending. Return the exact room code and creation time
+        only once the engine, local policy and plugins have admitted the
+        player, and after projecting the host grant where applicable.
+        Reading admission never sends or consumes a guidance message.
+      parameters:
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "200":
+          description: The player was admitted in this live session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backendId, roomCode, roomCreatedAt]
+                properties:
+                  backendId: { type: string }
+                  roomCode: { type: string }
+                  roomCreatedAt: { type: string, format: date-time }
+        "202": { description: Admission is pending. }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "410": { $ref: "#/components/responses/BackendError" }
   /sessions/{sessionID}/battleroom-guidance:
     put:
       operationId: confirmBattleroomGuidance
