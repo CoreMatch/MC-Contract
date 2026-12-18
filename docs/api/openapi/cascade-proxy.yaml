@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Proxy Management API
-  version: 1.5.0
+  version: 1.6.0
   description: >
     HTTP management surface of the Cascade edge proxy itself (the backend
     control plane it forwards to is specified separately in
@@ -675,8 +675,115 @@ paths:
                         properties:
                           state: { type: string, enum: [confirmed, cancelled, expired, conflict] }
         default: { $ref: 'matchcorearena-business.yaml#/components/responses/RWError' }
+  /api/transfers:
+    post:
+      operationId: requestPlayerTransfer
+      description: >-
+        Level 2 dedicated service bearer with request scope and explicit
+        grants for the player, source and target. Resolve the exact target
+        instance. Identical retries by the same principal return its
+        receipt. Changed input and concurrent transfers conflict.
+      security: [{ transferBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [requestId, sourceSessionId, targetBackendId]
+              properties:
+                requestId: { type: string, minLength: 1, maxLength: 128 }
+                sourceSessionId: { type: string, format: uuid }
+                targetBackendId: { type: string, minLength: 1, maxLength: 128 }
+                room:
+                  type: object
+                  additionalProperties: false
+                  required: [code]
+                  properties:
+                    code: { type: string, minLength: 1, maxLength: 128 }
+                    createdAt: { type: string, format: date-time }
+      responses:
+        "202": { $ref: "#/components/responses/TransferReceipt" }
+        "400": { description: Invalid request. }
+        "401": { description: Invalid transfer credential. }
+        "403": { description: Transfer outside the grant. }
+        "404": { description: Source session unavailable. }
+        "409": { description: Conflicting request or a transfer in progress. }
+        "503": { description: Exact target unavailable. }
+  /api/transfers/{requestId}:
+    get:
+      operationId: getPlayerTransfer
+      description: Level 2 transfer service bearer with read scope. Receipts are scoped to the principal and retained for five minutes.
+      security: [{ transferBearer: [] }]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/TransferReceipt" }
+        "401": { description: Invalid transfer credential. }
+        "403": { description: Read scope required. }
+        "404": { description: Receipt unknown to this caller. }
+  /api/transfer-sessions/{playerId}:
+    get:
+      operationId: findTransferSession
+      description: Level 2 transfer service bearer with read scope and explicit player and source grants.
+      security: [{ transferBearer: [] }]
+      parameters:
+        - { name: playerId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Currently admitted session in the standard response envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { const: true }
+                  message: { type: string }
+                  data:
+                    type: object
+                    required: [sessionId, backendId]
+                    properties:
+                      sessionId: { type: string, format: uuid }
+                      backendId: { type: string }
+                  meta: { type: object, properties: { request_id: { type: string } } }
+        "401": { description: Invalid transfer credential. }
+        "403": { description: Read scope required. }
+        "404": { description: No granted session. }
+        "409": { description: Multiple live sessions match. }
+
 components:
+  responses:
+    TransferReceipt:
+      description: Recorded transfer state and exact target.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { const: true }
+              message: { type: string }
+              data:
+                type: object
+                required: [requestId, sourceSessionId, targetBackendId, room, state]
+                properties:
+                  requestId: { type: string }
+                  sourceSessionId: { type: string, format: uuid }
+                  targetBackendId: { type: string }
+                  room:
+                    type: object
+                    required: [code, createdAt]
+                    properties:
+                      code: { type: string }
+                      createdAt: { type: string, format: date-time }
+                  state: { type: string, enum: [accepted, redirected, bound, admitted, failed, expired] }
+                  reason: { type: string }
+              meta: { type: object, properties: { request_id: { type: string } } }
   securitySchemes:
+    transferBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated transfer service credential.
     rwServiceBearer:
       type: http
       scheme: bearer

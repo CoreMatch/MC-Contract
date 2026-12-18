@@ -460,7 +460,8 @@ extract_gin_routes "$CASCADE_DIR/internal/api/proxy_http.go" > "$tmpdir/cascade-
 # merge both extractions through sort -u before comparing (same pattern as
 # the Cupbearer site router).
 extract_gin_routes "$CASCADE_DIR/internal/api/competition_http.go" > "$tmpdir/cascade-competition-routes.txt"
-sort -u "$tmpdir/cascade-routes.txt" "$tmpdir/cascade-competition-routes.txt" -o "$tmpdir/cascade-routes.txt"
+extract_gin_routes "$CASCADE_DIR/internal/api/transfer_http.go" > "$tmpdir/cascade-transfer-routes.txt"
+sort -u "$tmpdir/cascade-routes.txt" "$tmpdir/cascade-competition-routes.txt" "$tmpdir/cascade-transfer-routes.txt" -o "$tmpdir/cascade-routes.txt"
 extract_openapi_routes "$CASCADE_PROXY_YAML" > "$tmpdir/cascade-openapi.txt"
 
 # 2026-11-12：GET /api/plugins 曾在此以 planned 清单豁免（契约先行窗口期，

@@ -307,3 +307,12 @@ Cascade note: the backend-facing `/v1` surface is governed by
 codes (`FORBIDDEN`, `SESSION_NOT_FOUND`, `ROOM_CONFLICT`, ...) are forwarded
 verbatim through the Cascade management API when a backend error is passed
 through; they are registered in that contract, not in this registry.
+
+
+## Cascade transfer operations
+
+| Code | Meaning |
+| --- | --- |
+| `cascade_transfer_denied` | The caller lacks the transfer scope or grant. |
+| `cascade_transfer_not_found` | No eligible session or caller-owned receipt exists. |
+| `cascade_transfer_conflict` | A request changed, the source is ambiguous, or another transfer is in flight. |
