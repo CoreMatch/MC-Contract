@@ -173,3 +173,74 @@ Replace the current lobby-only initial eligibility test for this revision with e
 Avalon opens the localized chooser and accepts `new`, `list`, stay, commands, dialogs and plugin requests. Cascade selects an eligible manager and coordinates the [reservation lifecycle](../Cascade/Avalon-Lobby-and-Cascade-Transfers.md#create-join-and-return). Standalone selects locally. Transfer the creator on a scoped reservation before an invitation exists. Use the authenticated internal route for Enhanced creator proof. Never expose a temporary public listing. After target admission obtain the private assignment and notify the creator. If registration is uncertain, reconcile the same request before retrying. On definitive failure to activate a new invitation room, report failure, return the creator and reclaim the instance. Do not strand a newly created room without an invitation.
 
 Guests use the same admission path. On creator departure or match completion stop new admissions first, revoke the assignment and cancel pending joins. Record withdrawals for retry if Gyllir is unreachable. Return players using the normal authorized transfer path, then reclaim the instance. An existing admitted game may continue through a directory outage. Expire stale UI state and refuse new operations that need Gyllir, including fresh Enhanced proofs. A failed return gives a clear reconnect instruction. Never transfer to a different entry automatically.
+
+## Invitation display
+
+### Connection state
+
+Use a small negotiated game extension after native admission. It must also work over Normal TCP, through a native lobby prompt, on direct standalone connections and after a plugin transfer. The Direct Join text is insufficient because creators, guests and transferred players may never type the code. Avalon supplies the current room identity and presentation. The public entry attaches the issuer's assignment for that exact room. The proxy relays the result to the corresponding client. Standalone combines both roles locally.
+
+Proposed wire design for review with the game protocol contract follows. Negotiate a versioned capability in preregistration independently of the route query. Strip the extension before handing a stock packet to an unaware peer. Never infer support from build number, username or verification mode. Allocate a collision-checked extension packet type in the protocol contract before implementation. Cap a state message at 1 KiB. Require a single, strictly decoded object. No client-supplied state message can change the room.
+
+| Field | Meaning |
+| --- | --- |
+| Version and connection nonce | Negotiated revision and fresh correlation value for the live socket. Reject state from an old socket even if the room matches. |
+| Destination and generation | Opaque public identity and exact instance established at admission. No backend code or address. |
+| Revision | Monotonically increasing for this connection. Ignore duplicates and older updates. A clear supersedes prior assignments. |
+| State and remaining lifetime | Active with canonical code and positive bounded lease time, or cleared with no code. Apply a local monotonic deadline. Never display past the known authority expiry. |
+| System host presentation | Whether this is the designated waiting room, whether its native row exists and the escaped label for the saturation case only. |
+
+Send an initial snapshot on admission, the assignment when activation completes, renewals before expiry and an immediate clear on withdrawal. Reject invalid lengths, unsupported versions, mismatched generations and impossible lifetimes. Clear unsafe state. Accept metadata only from the current server connection. Normal provides no cryptographic assurance about the peer. Never use presentation metadata for a proof, automatic navigation, permission or command.
+
+### User experience
+
+- **Modified client.** In `Multiplayer.refreshUI` append one localized invitation line to the native upper-right `infoDiv` alongside `j.ad.at()`. Preserve map and game details, wrapping and refresh behavior. Show the same active code to the creator and every admitted guest or spectator. Keep it stable during publication and ordinary roster refresh. Clear it before changing rooms, on expiry, withdrawal, disconnect, failed handoff and exit. Restore only from fresh current state. Never set local server or Relay flags.
+- **Stock client.** Send the same active code privately after admission or delayed activation. Deduplicate repeated lease renewals. Notify again on a genuine replacement. Do not broadcast, include the code in a kick message or expose it to a player whose admission failed. Existing chat history cannot be recalled. A withdrawn code must stop working at resolution and admission. Retain the localized Avalon prompt and its retry flow.
+- **Both.** Keep Chinese and English messages for creation progress, private and public state, invalid name, unavailable invitation, incompatible build, full room, failed verification and recovery. Preserve login dialog priority and one active prompt per session. Chat text resembling an invitation never changes the upper-right display.
+
+## Independence and failure handling
+
+In Gyllir mode intercept the entire official service surface before network activity. Cover internet list and lookup, Relay expansion and reconnect, host add/update/remove, self-address discovery, error reports, background retries and shutdown cleanup. Use the configured issuer for supported operations. Keep unsupported desktop publication or diagnostics local and report unavailability where the user requested an operation. Only authorized Cascade and standalone Avalon deployments can publish. Keep the [stock publication adapter](../../api/openapi/cascade-publication-v1.yaml) outside this mode. Do not merge official rows, transmit an invitation to an official resolver or perform official DNS resolution. Independent Original launches retain their own behavior.
+
+| Failure | Required outcome |
+| --- | --- |
+| Authority unavailable at startup | Stop before online readiness. Preserve both configuration files on failed validation. |
+| Issuer, endpoint, generation or mode mismatch | Reject, discard the selection and require a fresh user action. |
+| Lost heartbeat, writer conflict or incomplete recovery | Hide affected routes at expiry or immediate explicit revocation. Fence stale writers. Keep unrelated publishers usable. |
+| Unknown, foreign at stock entry, retired or malformed code | Offer retry without disclosing private state or making a fallback request. |
+| Live capacity, ban or plugin rejection | Keep local enforcement authoritative. Release pending state and report an appropriate reason to the player. |
+| Missing lobby Helper capability | Mark the affected waiting room unready. Preserve existing human grants elsewhere. Never elect a substitute human or advertise a broken lobby. |
+| Activation, publication or transfer reply lost | Recover by idempotency key and exact generation. Do not create a second room, issue a second assignment or report a redirect as admission. |
+| Current socket lost | Cancel its pending prompts, selections and display state. Preserve only the bounded server-side handoff explicitly authorized for a reconnect. |
+
+Record request IDs, operation, publisher, generation, mode, outcome and elapsed time where appropriate. Track registration freshness, capacity, code pool pressure, failed activations, failed handoffs and denied moderation. Keep invitation strings, private room labels, credentials, tickets, challenges, machine data and native registration identifiers out of general logs and metrics. Keep scoped moderation audit separate. Apply expiry and bounded storage to pending state.
+
+## Compatibility and delivery order
+
+1. **Prerequisite.** Establish Avalon lobby ownership, trusted forwarding, standalone authentication, exact binding and confirmed transfers. Verify the designated lobby with a real Helper and no MCA. Preserve current creator controls.
+2. **Contract revisions.** Define the directory operations and scoped service grants in versioned OpenAPI, stricter profile write constraints with legacy read support, exact Enhanced proof revision, Helper role negotiation and game metadata encoding. Keep current strict readers unchanged. Register any new errors and check drift before implementation. Require capability agreement before publishing the corresponding route.
+3. **Profile migration.** Ship rename support to both providers before enforcing lossless names. Validate old and new profile read cases. Ship the agent, isolated preferences and protected online nickname together. Never rewrite Original in an upgrade or rollback.
+4. **Entry and directory migration.** Provision durable issuer ownership and recoverable allocation state. Upgrade Helper, Avalon and Cascade as a compatible set. Reconcile live inventories. Drain existing locally issued invitations and old handoffs before switching an entry to the issuer namespace. Never reinterpret a live local code under another authority. Deduplicate legacy lobby projections against the stable owner. Keep old lobby-only readers on their existing view.
+5. **Client integration.** Deliver native list paging, Direct Join dispatch, Normal selection, Enhanced proofs, transfer support, private stock feedback and the upper-right line together. Enable the features by default for participating deployments and online launches. Keep Normal as the default and preserve an explicitly selected Enhanced requirement. No launcher-specific opt-in is needed.
+6. **Rollback.** Withdraw unsupported capabilities and stop issuing affected selections before reverting readers or writers. Drain active handoffs or fail them explicitly. Preserve lobby reservations, tombstones, profile files and existing bans. Do not restart a local allocator, reconnect to official services or convert Enhanced admissions into Normal.
+
+## Release acceptance
+
+Use the normally installed launcher and desktop game with the bundled JVM, real Gyllir persistence, real Avalon Helper and the designated Cascade entry at `www.lan:5123`. Also exercise a second independent entry with standalone Avalon. Verify via normal player actions and observable server state. Repeat online entry tests in Normal and Enhanced and keep an unmodified client for compatibility. Synthetic method probes count only as supporting evidence.
+
+| Area | Required evidence |
+| --- | --- |
+| Host presence | On empty, first join, full ten-human lobby, operator login, departure, reconnect and Helper restart, both clients see one host and the server counts only humans. Exercise 99 and 100 serialized positions, including saturation. Check no synthetic engine unit, session, slot displacement or accidental panel. |
+| Moderation | Authorized shell command, plugin and console actions show the same actor. Verify kick, ban, refused rejoin, reversal, denied action, duplicate delivery and stale target. Inspect both identities in restricted audit. A proxy peer and unrelated players remain unaffected. |
+| Room isolation | Create a room, join as guest, change teams and start a real match. Confirm the fake host is absent, only the creator controls the panel and the system host returns once on lobby return. Exercise creator departure and immediate slot reuse. |
+| Names and migration | Test Unicode, supplementary characters, lengths 1, 2, 20 and 21, spaces, punctuation and old invalid profiles in both providers. Rename preserves UUID. Cancelling, stale providers and invalid responses cannot start RW. Attempt nickname edits and verify registration after focus loss. |
+| Preferences | Compare Original byte-for-byte before and after launch, crash and profile switch. Check clean installation, unchanged file, missing key, altered UUID, stale machine key, unrelated options, concurrent launches, invalid files, permission errors and failed hooks. Verify readiness order, first registration digest and Enhanced identity independently. |
+| Directory | Register both publisher types under one issuer. Page through more than 64 rows, race refreshes and inject one stale publisher. Check private exclusions, caller scope, duplicate labels, shared endpoints, writer takeover, collision races, exhaustion, quarantine and multi-replica recovery. |
+| Stable lobby | Restart the entry and replace its downstream lobby. Observe the same reserved code, no offline resolution and rejection of all selections from the previous route. A different owner cannot reclaim it. |
+| Exact destination | Compare public row and code, then enter a private room by code. Test a full lobby with an open child, changed access after selection, final-seat race, delayed login, forged selector, replay and a reused room number. No unintended public lobby admission or private disclosure. |
+| Transfer | Create and join through commands, prompt, local plugin and direct authorized service. Verify target parameters, fresh Enhanced proofs on each socket, creator admission before publication, and correct return. Repeat with MCA absent. Test stale prior attempt, wrong issuer and downgrade rejection. |
+| Display | Observe creator, guest and spectator via Direct Join, list and transfer. Capture native upper-right text with existing room details. Verify renewal, delayed activation, withdrawal, stale metadata, fake chat, disconnect, publication and no residual code on room change. Stock clients get one private message per assignment. |
+| Entry boundary | Enter the other publisher's code in the stock lobby and observe the same result as unknown. Enter it from modified Direct Join and verify a new entry session. Test lowercase and padded input, `A0001`, invalid shapes, saved addresses and LAN. |
+| Independence | Capture DNS and outbound connections from startup through refresh, create, failure, diagnostics and shutdown. Verify zero official service traffic in Gyllir mode, including during issuer outage. Launch Original independently and verify its original settings. |
+
+Retain redacted test evidence with build versions, topology, selected mode and outcome. Record failed or unrun cases explicitly. A specification review, successful build or isolated fixture does not establish release acceptance.
