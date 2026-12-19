@@ -53,6 +53,8 @@ At proxy ingress Cascade handles account commands and its own authentication pro
 
 Avalon owns `/rooms`, `/goto`, `/publish`, the `new`, `list` and stay actions, and invitation input. The current room's Avalon also handles navigation back to the lobby. A reserved proxy command or plugin handles only its own registered input. Denied or malformed invocations cannot fall through to a second handler. Maintain the [command catalog](Player-Command-Catalog.json) and negotiate compatible revisions across both services. Plan explicit forwarding aliases for previous qualified command forms during migration.
 
+Cascade opens private login and claim dialogs for the argument-free commands. Native `/logout` clears the remembered sign-in for that account, revokes outstanding entry requests and sends Avalon an anonymous forwarding revision. A hosted room connection closes when its player signs out. Enhanced logout closes the verified game socket. The Gyllir launch credential remains under the player's launcher session controls.
+
 A lobby system host can present actions for an authorized operator, plugin or rule. The owning shell checks the initiator's grant and records both initiator and executor. Presentation grants no authority. Never elect the first lobby player automatically. The [system host specification](../Armorial-RW/Online-Lobbies-and-Invitations.md#system-host-in-the-waiting-room) defines the visible roster, moderation and audit behavior. Player-created rooms retain their creator's grant.
 
 ## Create, join and return

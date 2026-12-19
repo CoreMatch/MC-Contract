@@ -225,13 +225,19 @@ bound session fails with `SESSION_IDENTITY_CONFLICT`.
 ## Player command cutover
 
 An Avalon backend that has enabled slash-only routing reports
-`playerCommandCatalog` in `GET /health`. The value is the lowercase
-hexadecimal SHA-256 of the shared player command catalog file. A Cascade
-instance in cutover mode only routes to backends that advertise the same
-catalog. It includes the catalog in the identity bind request for every
-session. An Avalon backend in cutover mode rejects a missing or different
-catalog before binding the identity. The ordinary transport trust
-requirements apply to both operations.
+`playerCommandCatalog` in `GET /health`. Each digest is the lowercase
+hexadecimal SHA-256 of a shared player command catalog. During the additive
+`/logout` rollout Avalon exposes the digest recognized by the previous
+Cascade release in this field. It also advertises the supported revisions
+in `playerCommandCatalogs`. The new Cascade selects the current catalog
+when advertised and can use the immediately preceding catalog on a
+previous Avalon. The catalog changes only ownership of the new ingress
+command. Cascade intercepts it before forwarding.
+
+The proxy sends the chosen digest in each identity bind request. Avalon
+accepts either of the compatible revisions in cutover mode and refuses
+unknown or missing digests. The ordinary transport trust requirements
+apply to both operations.
 
 ## Battleroom guidance
 

@@ -4,6 +4,7 @@
     "goto",
     "lang",
     "login",
+    "logout",
     "rooms",
     "whoami"
   ],

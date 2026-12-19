@@ -72,7 +72,14 @@ paths:
                   playerCommandCatalog:
                     type: string
                     pattern: "^[a-f0-9]{64}$"
-                    description: SHA-256 of the shared command catalog when the backend has enabled slash-only cutover.
+                    description: SHA-256 of the shared command catalog used by legacy cutover clients.
+                  playerCommandCatalogs:
+                    type: array
+                    uniqueItems: true
+                    items:
+                      type: string
+                      pattern: "^[a-f0-9]{64}$"
+                    description: Explicitly supported compatible catalog digests during the additive logout rollout.
                   forwardedSession:
                     type: string
                     enum: [v1]
@@ -133,7 +140,7 @@ paths:
                   pattern: "^[a-f0-9]{64}$"
                   description: >-
                     Required when slash-only cutover is enabled. The backend
-                    rejects an absent or different catalog before binding.
+                    rejects absent or unsupported catalog digests before binding.
                 expectedRoomCode:
                   type: string
                   minLength: 1
