@@ -64,6 +64,8 @@ A lobby system host can present actions for an authorized operator, plugin or ru
 3. **Join.** A room code, list selection, plugin or authorized service can request a destination. Cascade resolves the registered backend and exact instance. The destination checks admission. Activate a newly created room only after creator admission. Avalon owns the invitation and publication workflow. In Gyllir mode the public entry point obtains the code from Gyllir. It remains stable when the creator publishes the room.
 4. **Return.** On closure Avalon withdraws the route and invitations, rejects pending joins, requests return to the designated lobby and reclaims the instance. Cascade performs returns through the same transfer operation. Suppress an immediate loop back to a completed assignment.
 
+For an entry using Gyllir, Cascade uses the [entry-scoped room invitation API](../../api/openapi/armorial-rw-business.yaml#/paths/~1v1~1room-invitations~1upsert). It registers the invitation only after Avalon confirms creator admission, keeps the same assignment when Avalon updates visibility, and retires it when it drops the exact room route. Stock lobby input resolves a code only within the publisher's entry, then follows the same room admission and transfer checks as a list selection. The invitation lease expires if Cascade loses the manager's active instance evidence.
+
 Keep the [player room lifecycle](Cascade-Relay-Rooms-Spec.md) and competition policy independent. A hosted child currently binds loopback ports on the manager's machine. A remote Cascade must route through a reachable trusted manager or an explicitly registered private endpoint. Never interpret a remote manager's loopback address as a local destination.
 
 ## Transfer operation

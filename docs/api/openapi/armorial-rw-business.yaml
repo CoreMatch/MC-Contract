@@ -113,6 +113,85 @@ paths:
                   - properties:
                       data: { $ref: '#/components/schemas/DirectorySnapshot' }
         default: { $ref: '#/components/responses/Failure' }
+  /v1/room-invitations/upsert:
+    post:
+      operationId: updateRWRoomInvitation
+      summary: Allocate, renew or retire an entry-scoped room invitation
+      description: |
+        Level 2. Requires scoped_room_invitations_v1 and a resource-bound
+        rw_invitation_manage service token. The allowlist binds the client
+        to its deployment and public lobby ID. The publisher submits an
+        independent opaque destination ID for each exact room generation.
+        Begin at revision 1 with private after confirming creator admission.
+        Use a higher revision for each renewal or visibility change, after
+        checking the current room instance. Identical revision and state are
+        idempotent and keep the previous deadline. Conflicting and older
+        revisions fail with rw_selection_invalid. Closed is terminal and can
+        fence an uncertain first allocation. Active assignments have a 15 s
+        exclusive renewable lease. A closed or expired code is quarantined for
+        at least 24 h past the last lease before reuse. Codes share the issuer's
+        stable lobby namespace. This operation grants no player access.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deployment_id, lobby_id, destination_id, revision, state]
+              properties:
+                deployment_id: { type: string, minLength: 1, maxLength: 64 }
+                lobby_id: { $ref: '#/components/schemas/LobbyID' }
+                destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+                revision: { type: integer, minimum: 1, format: int64 }
+                state: { type: string, enum: [private, public, closed] }
+      responses:
+        '200':
+          description: Current assignment. Closed replies omit the code.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/RoomInvitationAssignment' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/room-invitations/resolve:
+    post:
+      operationId: resolveRWRoomInvitation
+      summary: Resolve a code within its owning public entry
+      description: |
+        Level 2. Requires the publisher's rw_invitation_manage token on this
+        resource. Resolve private and public codes only for the bound entry.
+        Unknown, foreign, expired and closed invitations return the same
+        rw_selection_invalid response. Join still requires the entry to map
+        the opaque destination back to its exact active room and check admission.
+        The response contains no endpoint, account identity or join grant.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deployment_id, lobby_id, code]
+              properties:
+                deployment_id: { type: string, minLength: 1, maxLength: 64 }
+                lobby_id: { $ref: '#/components/schemas/LobbyID' }
+                code: { type: string, examples: [A1234] }
+      responses:
+        '200':
+          description: Current owner-scoped destination. The reply omits the input code.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/RoomInvitationAssignment' }
+        default: { $ref: '#/components/responses/Failure' }
   /v1/session/challenges/register:
     post:
       operationId: registerRWSocketChallenge
@@ -865,6 +944,19 @@ components:
         alternate_verification_version:
           const: 2
           description: Available only in the modes view for a lobby whose default verification_version is 0.
+    RoomInvitationDestination:
+      type: string
+      pattern: '^[A-Z2-7]{26}$'
+    RoomInvitationAssignment:
+      type: object
+      additionalProperties: false
+      required: [destination_id, revision, state, expires_at]
+      properties:
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        revision: { type: integer, minimum: 1, format: int64 }
+        state: { type: string, enum: [private, public, closed] }
+        expires_at: { type: string, format: date-time }
+        code: { type: string, pattern: '^[A-Z][0-9]{4}$' }
     LobbyID:
       type: string
       pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
