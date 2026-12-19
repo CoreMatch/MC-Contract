@@ -84,6 +84,10 @@ paths:
                     type: string
                     enum: [v1]
                     description: This backend accepts the trusted session state operation.
+                  hostedIdentityBinding:
+                    type: string
+                    enum: [v1]
+                    description: This trusted manager can launch a player-hosted room with the native UUID observed at its entry lobby.
                   lobbyWorkflow:
                     type: string
                     enum: [v1]
@@ -641,6 +645,13 @@ paths:
               properties:
                 creatorId: { type: string, minLength: 1, maxLength: 128 }
                 requestId: { type: string, minLength: 1, maxLength: 128 }
+                nativeServerUUID:
+                  type: string
+                  pattern: "^[A-Za-z0-9._-]{1,128}$"
+                  description: >-
+                    Player reservations only. A trusted Cascade supplies the native UUID observed
+                    in the source lobby handshake. The child advertises it on reconnect.
+                    Identical retries must supply the same value. Omit for the manager default.
                 managedVisibility:
                   type: boolean
                   default: false
@@ -930,6 +941,10 @@ components:
             Absent on legacy requests and service reservations. Only active
             reservations with a current room may appear in a directory.
         id: { type: string }
+        nativeServerUUID:
+          type: string
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          description: Exact echo of the supplied entry UUID. Absent if the reservation used the manager default.
         state:
           type: string
           enum: [starting, ready, active, closing, closed, failed]
