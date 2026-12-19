@@ -29,3 +29,5 @@ LAN and explicit host and port input use stock networking. In a Gyllir launch, [
 | `AVALON_STANDALONE_GYLLIR_IDENTITY_KEY` | A persistent 32-byte hexadecimal identity key. Retain it across restarts to keep effective player IDs stable. |
 
 The Gyllir v2 source uses the existing `cascade_client_id` field for the entry point's proof service principal. For standalone Avalon set it to `standaloneGyllir.clientID`. The remaining bindings are the source's matching `deployment_id`, `lobby_id`, `host`, `port`, `backend_id`, projection root and reader resource and client. An Enhanced standalone source advertises no transfer ports.
+
+When `standaloneGyllir` is configured, Avalon publishes discovery through its scoped Gyllir projection. The official publication adapter declines registration, update and removal on that entry, including automatic publication.
