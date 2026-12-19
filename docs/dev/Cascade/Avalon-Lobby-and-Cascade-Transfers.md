@@ -176,6 +176,6 @@ Production runs [Avalon `3657a64`](https://github.com/CoreMatch/Avalon/commit/36
 | Gyllir-only matchmaking | The MCA assignment client accepts only a compact Core account UUID and rejects Gyllir profile IDs, placeholder IDs and all-zero IDs before issuing HTTP. A Gyllir-only arrival therefore leaves the player in the lobby and does not infer an account binding. Supporting automatic assignment for an unlinked profile would require a separately authorized account-resolution contract. |
 | Proxy authentication | A connection-level acceptance test exercised one live dialog sequence through delayed login, duplicate and cross-stage replies, prompt replacement, successful sign-in, logout and replay. Every authentication reply remained at ingress, credentials were absent from session state after use, stale replies could not change the stage, and prohibited chat was gated. A second contract test rejected updates addressed to another destination. Avalon's connection test proved forwarded sanctions never use the proxy peer address. |
 
-### Remaining implementation and verification
+### Deployment condition
 
-- Current production uses its single local Avalon manager. If a deployment later adds a remote manager, register its pinned TLS endpoints and verify the same public create, join and return flow before claiming that deployment meets this specification. The tunnel requires no new feature flag.
+Current production uses its single local Avalon manager and has no open acceptance item for this specification. If a deployment later adds a remote manager, register its pinned TLS endpoints and verify the same public create, join and return flow before claiming that deployment meets this specification. The tunnel requires no new feature flag.
