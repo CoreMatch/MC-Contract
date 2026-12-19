@@ -33,7 +33,7 @@ Require a readable, committed, active Armorial login record for the same owner o
 
 Capture the selected profile after authenticated ownership verification. Key the local snapshot by trusted issuer, immutable owner, game and profile ID. Store presentation data separately from credentials. Refresh on verified changes and publish complete revisions atomically. A removed profile must stop being selectable once known. Do not construct snapshots from legacy offline names, Microsoft records or user-supplied files.
 
-For Minecraft, cache the authoritative name, model and actual bound skin and cape assets. Match `GET /player/profiles` to `POST /texture/get` by profile ID and fetch the bound assets through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Preserve explicit absence of a texture. An avatar, remote URL or stale texture after removal cannot stand in for the current appearance. Verify the name and textures inside the game with the network disconnected.
+For Minecraft, cache the authoritative name, model and actual bound skin and cape assets. Match `GET /player/profiles` to `POST /texture/get` by profile ID and fetch the bound assets through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Preserve explicit absence of a texture. An avatar, remote URL or stale texture after removal cannot stand in for the current appearance.
 
 Keep the same Armorial selection and Play control. Only at launch, when disconnection is confirmed and the matching snapshot and local files are ready, show a single localized notice that Armorial is unreachable and this launch is offline. Continue without a mode picker or confirmation. Do not issue or replay online credentials. Reject a missing, incomplete or mismatched snapshot with a recovery action. Recheck the selected owner and profile before spawn. Re-evaluate connectivity on the next Play and resume normal online authorization automatically. Preserve the identity of running processes.
 
@@ -121,7 +121,7 @@ SC replaces the desktop login flow described by [standalone login](../Armorial-R
 
 ## MCA removal checklist
 
-- Delete RW navigation, launch buttons, directory and issuer settings, profile and binding dialogs, RW state, callbacks, Go handlers, launch packages, tests for removed behavior and generated Wails exports. Remove injector checkout, build, packaging and release dependencies from MCA. Check the final archive and executable surface.
+- Delete RW navigation, launch buttons, directory and issuer settings, profile and binding dialogs, RW state, callbacks, Go handlers, launch packages, tests for removed behavior and generated Wails exports. Remove injector checkout, build, packaging and release dependencies from MCA.
 - Replace desktop password, second factor, SetToken and refresh bindings with connect, status, retry and disconnect. Before first render clear legacy access and refresh keys from WebView storage, even on offline upgrade. Remove persisted session restoration, direct Core sign-in and frontend refresh retries.
 - Keep matchmaking, parties, friends, rankings, history and BedWars rejoin working through authenticated Go calls. In [Arena](../../api/openapi/matchcorearena-business.yaml), consume the verified human identity for protected operations including rejoin. Replace the second unbound LookupTokenUUID call with the verified UUID for delegated callers. Enforce the player scope and deny operations privileges. Send bearer headers only, including streams. Close streams on session loss or expiry.
 - Existing server routes and third-party deployments have separate lifecycles. Removing desktop code requires no deletion of shared Arena server APIs, RW identities or bindings.
@@ -157,46 +157,26 @@ MCA starts disconnected. Missing SC or login leads to manual Retry. Version and 
 
 For Arena only, use a Core lease per authenticated IPC connection. SC opens it with its own parent access, supplies the lease ID on Arena exchange, renews every 10 seconds while connected and closes on disconnect. Core binds it to the family and session generation, expires it after 30 seconds without renewal and rejects revival after expiry or close. Close is idempotent and wins over concurrent renewal. The child cannot renew its own lease. Other game sessions are independent of this lease.
 
-Arena checks live lease validity on every delegated admission through Core, bypassing positive verification caches. Fail closed on verification outage. Recheck long-lived streams at least every 10 seconds. Normal shutdown requests close before exit. MCA detects process death through pipe closure without waiting for token expiry. After a crash or network partition a copied token could remain usable remotely for up to the remaining 30-second lease. A completed server mutation cannot be undone by disconnect. Measure these separately from immediate local logout.
+Arena checks live lease validity on every delegated admission through Core, bypassing positive verification caches. Fail closed on verification outage. Recheck long-lived streams at least every 10 seconds. Normal shutdown requests close before exit. MCA detects process death through pipe closure without waiting for token expiry. After a crash or network partition a copied token could remain usable remotely for up to the remaining 30-second lease. A completed server mutation cannot be undone by disconnect.
 
 ## Delivery sequence and rollback
 
-1. Finalize additive OpenAPI schemas for native registration, delegation, verification, family revocation and lease operations, Yggdrasil exchange and Gyllir acceptance. Include errors, fixtures, audience-negative tests and the business API drift check. Obtain owner review before any breaking shared interface change.
-2. Deploy Core and recipient support across all replicas. Provision trusted resources, scopes, browser callback, peer signing keys and release manifests. Verify rejection of cross-resource, legacy and service credentials before distributing clients.
-3. Release SC through existing OTA first. Preserve portable Minecraft data, instances, mods and Java selections. Migrate only eligible non-secret account hints. Ignore old offline identities, pending launches and saved mode defaults before first render. Never map a local name to an owned profile. Require browser sign-in for HA. Remove obsolete HA entries from legacy `tokens.json` atomically while preserving unrelated records. Never import old game tokens as OAuth credentials. Old OS keychain entries remain unused and untouched, including during uninstall. Handle old RWL paths and old SC-only installs idempotently.
-4. Release MCA with manual connect and no RW components. Default both releases to the new flows. Stop publishing standalone RWL for this channel. An older SC receives an actionable update message. A rollback keeps the last compatible signed pair available and drains delegated sessions before reverting server support. Never restore discarded credentials.
+1. Complete the additive contracts and deploy Core and recipient support across all replicas. Provision trusted resources, scopes, browser callbacks and peer release manifests. Follow the existing contract rules for schema changes and registered errors.
+2. Finish the SC workspaces, launch policies and upgrade migration. Preserve portable game data, instances, mods, Java selections and unrelated token records. Clear stale launch selections before first render. Require fresh browser sign-in for Armorial when migrating legacy credentials. Retire obsolete HA records atomically without importing game tokens or touching old OS keychain entries. Adopt validated RWL paths idempotently.
+3. Finish MCA manual connect and RW removal. Build and sign the compatible SC and MCA candidates with the new flows enabled by default.
+4. Complete [release acceptance](#release-acceptance). Publish SC through stable OTA, confirm the upgrade through the normal channel, then release compatible MCA and retire standalone RWL for this channel. Older SC builds receive an actionable update message. Keep the last compatible signed pair available and drain delegated sessions before rolling back server support. Discarded credentials stay discarded.
+
+During steps 1–3, keep checks focused on the work being changed. Run the integrated acceptance pass once the signed pair and target services are ready. If an earlier step blocks current work, return to that step, fix the issue and recheck the affected path before continuing.
 
 ### Release signing
 
 The desktop workflows produce unsigned candidates. On the signing host, run `packaging/peer-release.sh <product> <tag> <candidate-directory> <new-output-directory>` from SC with product `SamuelClient` or `MatchCoreArena`. Use the final `publish` argument for a verified release tag. The signing key stays outside the repository and CI. Sign the final stripped executable, verify each embedded Ed25519 manifest and create checksums and archives from those bytes. Use the same signed SC bytes for the stable OTA manifest. Check the peer signature and expected version before quitting for OTA and verify the image again before replacement.
 
-## Release acceptance
-
-Use the local Linux environment for desktop release acceptance, with installed signed builds and real player entry points. Windows test results are advisory for this release. Capture versions, platform, outcome and redacted diagnostics.
-
-| Scenario | Required observation |
-| --- | --- |
-| Clean install and OTA from previous SC | One shell, existing Minecraft library, valid RWL directory adopted, correct Linux injector after update, original files intact |
-| Browser login and restart | One saved owner, second factor in browser, wrong callback rejected, automatic file restoration after restart on local Linux without Secret Service |
-| Storage and migration | Verify portable move, read-only installation, private file permissions, invalid JSON, denied write, no OS credential dependencies or probes, and no legacy secret resurrection. |
-| Rotation | Concurrent game and MCA demand causes one refresh. Crash before and after replacement and lose a refresh response. Verify no consumed token is replayed. Fourteen days of inactivity requires login. |
-| Profile isolation | Switch between two profiles in each game independently. Verify actual identities on join, unchanged running processes and continuous MCA login. |
-| MCA cold start | With SC absent or signed out show manual recovery. With SC ready obtain one token. Multiple ordinary requests cause zero extra acquisitions. Expiry causes one new acquisition. |
-| Quit, kill, logout and switch | MCA disconnects on local channel loss, including during refresh and queued handoff. No stale results appear. Verify explicit revoke and crash lease expiry on another server replica. Restart after offline logout and verify only revocation handles survive until acknowledgement. |
-| Trust failures | Reject unsigned, wrong-product, tampered, wrong-user and development peers. Reject Arena token at Core business, Yggdrasil and Gyllir endpoints. Inspect logs, WebView storage and upgrade remnants. |
-| Workspace parity | On Linux test MC-only, RW-only, both and neither installed. Reach either workspace in one action. Verify the sole install opens on first use, ties offer an equal choice and subsequent restarts restore the last visited game even after a handoff. Verify no unrelated setup, profiles or settings leak across games. Switch during a download and a running game, then inspect progress, failure and exit under the correct game. |
-| Authorization failures | Test revoked owner, reachable denial, TLS failure, service errors, stale legacy offline selection and direct binding calls. Verify no unauthorized spawn or identity substitution. Reject offline handoff and rejoin even with a snapshot. |
-| Minecraft outage | Prime two profiles with distinct names and textures. Block Core alone, then disconnect fully and restart. Launch via normal Play and instance row. Verify one notice at launch, exact in-game appearance, no online credentials and no separate offline entry. Test missing assets, profile removal, owner switch and recovery on the next launch. Sign out while disconnected and restart. Verify immediate and persistent loss of snapshot access, including pending revocation, while local management remains usable. |
-| Microsoft | Sign in and play online independently, including when Core is unreachable. Reject Microsoft failure without switching to an Armorial snapshot. Verify no change to the Armorial owner or Arena session. |
-| Minecraft | Launch an Armorial profile from the workspace and an instance row. Complete a real BedWars handoff and rejoin with the assigned profile. Reject expired, duplicate and wrong-owner requests. |
-| RW | With Core unreachable and a valid Minecraft snapshot, verify zero RW spawns. Reject Original even through old bindings. Launch with Gyllir, rename an incompatible profile, open Multiplayer, join and reconnect. Check failed readiness and revoked grants. |
-| MCA removal | Verify menus, settings, shortcuts, bindings, release archive and CI contain no RW launcher or injector. Verify parties, queue, ranking and match history. |
-
 ## Implementation handoff
 
 **Historical evidence.** The following checkpoint describes earlier candidates. Offline Minecraft and RW Original test runs document the previous scope. They cannot satisfy the revised acceptance table. Keep the recorded production and packaging results tied to their tested revisions.
 
-**Checkpoint · 2026-12-19.** The coordinated desktop release remains unpublished. The evidence below records the scope exercised so far. Use the acceptance table above for the final release decision.
+**Checkpoint · 2026-12-19.** The coordinated desktop release remains unpublished. The evidence below records the scope exercised so far. Use the release acceptance section for the final release decision.
 
 ### Implemented and exercised
 
@@ -213,10 +193,17 @@ At handoff, `go test -race ./...` passed locally in Arena Server, SC and MCA. Ar
 
 The signing host keeps the candidates under `~/.local/share/ha-release/candidates/20261218-f76e5c3-a54967e/`. Use these builds as evidence for the tested revision. Rebuild and sign the final release pair from the selected commits, including the Windows launch fix. Use the existing trusted package signing path for RPM distribution or establish its signing and trust distribution before claiming a default RPM install.
 
-### Remaining work in order
+## Release acceptance
 
-0. Implement the revised workspace and launch policy in both the shell and Go. Regenerate bindings and test upgrades with obsolete identities. Repeat the revised acceptance table on the release candidates before publication.
+Run one integrated pass with the signed release candidates installed on the target Linux desktop. Use normal player entry points and the intended services. Record the versions, environment and outcomes with redacted diagnostics. Windows results are advisory for this release.
 
-1. Run the BedWars path on a real room and proxy, including party members with distinct profiles, joining from SC, stale and wrong-owner rejection, and rejoin with the same profile after changing the ordinary SC selection. The inspected production Arena configuration has no active BedWars room inventory or public Velocity target. Locate or provision the intended environment before claiming this acceptance.
-2. Complete remaining desktop and backend acceptance. Use the local Linux environment to verify the normal installed flows and stale and wrong-user peer rejection. Measure lease expiry after a crash through another server replica. Exercise supported RW online profile selection, join and reconnect on an enhanced-enabled target with the intended owner policy. Capture the acceptance rows with actual versions and platform evidence. Preserve the independent Minecraft and RW profile selections throughout.
-3. Rebuild the final artifacts, verify both the installed peer images and the package install paths, and run the release sequence above. Publish the stable SC OTA, confirm the normal upgrade path and then release the compatible MCA. Retire standalone RWL publication for this channel and verify rollback still has a compatible signed pair.
+| Scenario | What to confirm |
+| --- | --- |
+| Install, upgrade and rollback | Clean install and upgrade from the previous SC through the normal updater. Confirm artifacts install with platform trust defaults, game data survives, the prior RW directory is adopted and the bundled injector works. Confirm a compatible signed rollback pair is available. |
+| Game workspaces | Verify first launch with one, both or neither game installed, then restart into the last visited workspace. Check that profile selection, progress and running state remain scoped correctly across switches and handoffs. |
+| Account and trust | Exercise browser login, portable session restore without OS keychain services, concurrent renewal and logout or owner switch. Use targeted regression tests for storage and interrupted rotations, stale completions, invalid callback or peer, cross-recipient grants and credential leakage. |
+| Minecraft launch and outage | Launch through a workspace and instance row. When Core alone is unreachable and during full disconnection, verify the same Play action shows one notice and preserves the name, model and bound textures in game. Check snapshot isolation and invalidation across offline logout and restart. A reachable rejection blocks offline launch. Verify normal online play resumes on reconnection and independent Microsoft online launch still works. |
+| RW online play | Use the intended enhanced-enabled service to select or rename a profile, launch, join and reconnect. Confirm failed readiness and revoked grants surface correctly and neither a Core outage nor a legacy Original request starts RW. Verify the released MCA has no RW entry points or bundled injector. |
+| Arena and BedWars | Connect manually, renew and disconnect on SC quit, crash, logout or owner switch. Confirm ordinary requests reuse the grant and measure remote lease expiry after a crash separately from immediate local disconnect. Exercise parties, queue, rankings and history. Use a real room and Velocity proxy for join and rejoin with the assigned profile. Reject stale, duplicate, wrong-owner and offline handoffs. |
+
+The previous checkpoint did not find an active BedWars room or public Velocity target in the inspected production configuration. Locate or provision the intended environment for the Arena acceptance run. Carry forward the Windows launch fix into the final candidates and use the trusted RPM signing path for a default RPM install.
