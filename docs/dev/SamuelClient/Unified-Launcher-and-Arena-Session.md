@@ -157,6 +157,8 @@ Use the local Linux environment for desktop release acceptance, with installed s
 
 ### Implemented and exercised
 
+At handoff, `go test -race ./...` passed locally in SC and MCA. In SC's `desktopipc` module, `go test -race -count=1 -tags peerintegration ./...` passed on Linux. The MC-Contract business API drift check also passed.
+
 | Area | Implementation and evidence |
 | --- | --- |
 | SC account and storage | SC uses system-browser authorization code with PKCE and a private, versioned `auth/session.json`. HA uses only local files for credential persistence. One Armorial account owns independent Minecraft and RW profile selections. Legacy HA records are removed without importing them and independent Microsoft records are retained. Linux signed desktop acceptance exercised browser login, file restore after restart and logout. SC `73c319b` adds coverage of one refresh under concurrent demand from all three consumers, process exit on each side of the file replacement, and revocation recovery after offline logout. |
