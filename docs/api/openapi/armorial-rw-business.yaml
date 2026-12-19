@@ -53,15 +53,18 @@ paths:
         exclusive and no later than the oldest included observation plus 15 s.
         Without a view query, return only explicitly enabled Enhanced lobbies
         for existing clients. A server advertising normal_lobbies_v1 also
-        supports the all view. Normal lobbies use the stock game protocol and
-        never accept a Gyllir socket proof. A server manager opts each lobby in
-        to Enhanced mode. An Enhanced lobby without compatible verification
-        is omitted.
+        supports the all view. Both views return one configured default mode
+        per lobby. A server advertising lobby_modes_v1 supports the modes view,
+        which preserves the same defaults and includes an optional Enhanced
+        choice for authorized Normal sources with a live verifier. An unavailable
+        alternate mode is omitted. A connection that selected it must fail if
+        the mode is withdrawn. An Enhanced-only lobby without compatible
+        verification is omitted from all views.
       parameters:
         - in: query
           name: view
-          description: Request both normal and Enhanced lobbies.
-          schema: { type: string, enum: [all] }
+          description: all lists the default modes. modes also carries alternate Enhanced availability.
+          schema: { type: string, enum: [all, modes] }
       responses:
         '200':
           description: Fresh public snapshot, which can be empty.
@@ -822,6 +825,9 @@ components:
           type: integer
           enum: [0, 2]
           description: 0 uses stock game networking. 2 requires Enhanced socket verification.
+        alternate_verification_version:
+          const: 2
+          description: Available only in the modes view for a lobby whose default verification_version is 0.
     LobbyID:
       type: string
       pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
