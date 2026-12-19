@@ -100,6 +100,10 @@ paths:
                     type: string
                     enum: [v1]
                     description: This backend can own the lobby chooser.
+                  playerNavigation:
+                    type: string
+                    enum: [v1]
+                    description: This admitted room backend can resolve player navigation and browsing commands for the live session.
                   transferNamespaces:
                     type: array
                     uniqueItems: true
