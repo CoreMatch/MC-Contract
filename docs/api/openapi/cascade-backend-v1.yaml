@@ -88,6 +88,10 @@ paths:
                     type: string
                     enum: [v1]
                     description: This trusted manager can launch a player-hosted room with the native UUID observed at its entry lobby.
+                  hostedTunnel:
+                    type: string
+                    enum: [v1]
+                    description: A pinned proxy peer can open private game and control streams to its own player-hosted reservation.
                   hostedWorkflow:
                     type: string
                     enum: [v1]
@@ -741,6 +745,50 @@ paths:
         "204": { description: Closure requested or reservation already absent. }
         "403": { $ref: "#/components/responses/TrustForbidden" }
         "404": { $ref: "#/components/responses/BackendError" }
+  /hosted-rooms/{id}/tunnel/{channel}:
+    parameters:
+      - $ref: "#/components/parameters/HostedReservationID"
+      - name: channel
+        in: path
+        required: true
+        schema: { type: string, enum: [game, control] }
+    get:
+      operationId: upgradeHostedRoomTunnel
+      summary: Open an authenticated stream to an exact hosted room
+      description: >-
+        Backend service operation for a pinned Cascade peer over mutual TLS and HTTP/1.1.
+        Requires hostedTunnel v1. Use the registered manager control origin. The same
+        peer certificate must have reserved the player room. Its exact generation
+        must be ready or active. The manager selects the child's private listener
+        from its own reservation and closes the stream when the room ends.
+        Send the existing CASC preamble and game stream on the game channel.
+        Send the existing backend HTTP/1.1 requests on the control channel.
+        The reservation's loopback endpoints belong to the manager host.
+      parameters:
+        - name: X-Cascade-Room-Created-At
+          in: header
+          required: true
+          schema: { type: string, format: date-time }
+        - name: Upgrade
+          in: header
+          required: true
+          schema: { type: string, enum: [cascade-hosted-v1] }
+        - name: Connection
+          in: header
+          required: true
+          schema: { type: string, enum: [Upgrade] }
+      responses:
+        "101":
+          description: Switch to the requested room's private stream.
+          headers:
+            Upgrade:
+              schema: { type: string, enum: [cascade-hosted-v1] }
+            Connection:
+              schema: { type: string, enum: [Upgrade] }
+        "400": { $ref: "#/components/responses/BackendError" }
+        "403": { $ref: "#/components/responses/TrustForbidden" }
+        "404": { $ref: "#/components/responses/BackendError" }
+        "503": { $ref: "#/components/responses/BackendError" }
   /hosted-rooms/{id}/visibility:
     put:
       operationId: setHostedRoomVisibility
