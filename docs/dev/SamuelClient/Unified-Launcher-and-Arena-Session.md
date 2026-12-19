@@ -1,10 +1,12 @@
 # SamuelClient unified launcher and Arena desktop session
 
-**Implementation target · 2026-12-19.** Revised product scope for the next coordinated desktop release. The implementation checkpoint below predates this revision. SamuelClient (SC) keeps its product identity, install channel and signed OTA. MatchCore Arena desktop (MCA) remains a separate matchmaking application. RW Launcher (RWL) functionality moves into SC. The linked OpenAPI files govern deployed HTTP interfaces.
+**Implementation target · 2026-12-19.** Revised product scope for the next coordinated desktop release. The implementation checkpoint below predates the owner decisions on identity, disconnected Minecraft play and navigation. SamuelClient (SC) keeps its product identity, install channel and signed OTA. MatchCore Arena desktop (MCA) remains a separate matchmaking application. RW Launcher (RWL) functionality moves into SC. The linked OpenAPI files govern deployed HTTP interfaces.
 
 ## Product and navigation
 
 Samuel is the desktop entry point to the Armorial ecosystem. Minecraft and Rusted Warfare (RW) are peers. The host owns game selection, the Armorial account, activity, downloads, launcher preferences and updates. Only the selected game owns its play action, profiles, installation and runtime settings. Keep MCA separate.
+
+Keep both games visible at the same level throughout navigation. On first use, open the sole installed game if exactly one is detected. If both or neither are installed, let the player choose between equal entries with installation status. Do not default to Minecraft while discovery is pending. Persist the last game deliberately visited across restarts. Restore its workspace even if setup or platform guidance is now needed. Background work and Arena handoffs never rewrite this preference.
 
 Use the same game heading, installation summary, profile selector, primary action position and recovery area in both workspaces. Allow game-specific artwork and tools. Show the next actionable step in place when setup, authorization or profile selection is required. A missing installation in one game must never start a setup wizard in the other.
 
@@ -15,21 +17,29 @@ Use the same game heading, installation summary, profile selector, primary actio
 
 ## Launch boundary
 
-SC offers no offline play, local identity creation, guest launch or fallback on authorization failure. Enforce the policy in Go before spawning a game, including requests from old UI state, inline actions, shortcuts, deep links and legacy handoffs. Never infer authorization from local installation, a cached profile or a previous successful launch. Show a scoped recovery action and retain the target for an explicit retry. A failed authorization starts zero processes.
+There is one ordinary Play action per game context. Apply the same policy in Go across the workspace, instance rows, retries, shortcuts and legacy bindings. Do not expose an offline account type, guest name, mode switch, separate Play button, startup prompt or caller-controlled offline flag. Reject old arbitrary local identities and RW Original requests.
 
-This boundary governs new launches through SC. It does not change in-game menus, alter stock installations, terminate running games on a connectivity loss or make MCA a prerequisite for ordinary play.
+- Minecraft supports Armorial and independent Microsoft online identities. Resolve the selected provider explicitly. Microsoft launch needs a valid online Microsoft game session, independently of Armorial reachability. It cannot create or consume Armorial snapshots, use another identity on failure or satisfy an Arena handoff.
+- RW uses Armorial exclusively. Steam locates the installation. It supplies no launch identity. Never invoke the standalone Original path.
+- BedWars, Arena admission, rejoin, server-directed launches and other online-only requests always require live authorization. A local snapshot confers no admission, verified status, lease or game credential.
 
-### Open product decisions
+### Minecraft Armorial profile snapshots during outages
 
-The previous requirements for independent Microsoft launch and unauthenticated RW Original no longer define acceptance. Resolve the following with the owner before implementing the affected paths. No option permits offline play.
+Only ordinary local Minecraft play with an Armorial profile qualifies. RW always requires a fresh online Gyllir launch grant for the Armorial owner. If unreachable, show Retry and start no RW process.
 
-- Which online identities qualify for launch? Decide whether to restrict both games to Armorial profiles, retain independent Microsoft online launch or allow Armorial-authorized RW Original.
-- Can signed-out or disconnected players manage local content, or does the shell show only login and recovery?
-- On first and subsequent opens, how should the shell choose between equal game workspaces?
+On a normal Minecraft Armorial Play request, Go checks reachability of the trusted Armorial Core service with a bounded connection attempt. A confirmed inability to connect (including DNS failure or connection timeout) counts as offline even when other sites work. An OS indicator alone is insufficient. A reachable rejection, HTTP error, TLS trust failure, missing grant, cancelled login, a failed token rotation or an isolated game service outage does not establish disconnection. Preserve the corresponding recovery path. Never reinterpret a rejected authorization as permission to play offline.
+
+Require a readable, committed, active Armorial login record for the same owner on this device. A disconnected restart can use that record without a live refresh. A snapshot alone, a pending revocation, a known invalid session or a storage error never qualifies. Bind eligibility to the saved login and its generation. Preserve it across successful renewal. On sign-out or account change invalidate it immediately, cancel pending launches and reject stale snapshot writes even if remote revocation is pending. Ensure logout persists the invalidation across restart. Require fresh verified capture after a new sign-in.
+
+Capture the selected profile after authenticated ownership verification. Key the local snapshot by trusted issuer, immutable owner, game and profile ID. Store presentation data separately from credentials. Refresh on verified changes and publish complete revisions atomically. A removed profile must stop being selectable once known. Do not construct snapshots from legacy offline names, Microsoft records or user-supplied files.
+
+For Minecraft, cache the authoritative name, model and actual bound skin and cape assets. Match `GET /player/profiles` to `POST /texture/get` by profile ID and fetch the bound assets through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Preserve explicit absence of a texture. An avatar, remote URL or stale texture after removal cannot stand in for the current appearance. Verify the name and textures inside the game with the network disconnected.
+
+Keep the same Armorial selection and Play control. Only at launch, when disconnection is confirmed and the matching snapshot and local files are ready, show a single localized notice that Armorial is unreachable and this launch is offline. Continue without a mode picker or confirmation. Do not issue or replay online credentials. Reject a missing, incomplete or mismatched snapshot with a recovery action. Recheck the selected owner and profile before spawn. Re-evaluate connectivity on the next Play and resume normal online authorization automatically. Preserve the identity of running processes.
 
 ## Player experience
 
-1. Open SC. Choose Minecraft or Rusted Warfare in the same window. Use one browser sign-in for Armorial and select separate game profiles. Ordinary launches do not require Arena.
+1. Open SC. Choose Minecraft or Rusted Warfare in the same window. Signed-out users can browse both workspaces and manage local content. They cannot use saved Armorial snapshots. Use one browser sign-in for Armorial and select separate game profiles. Microsoft sign-in is available within Minecraft independently of this account. Ordinary launches do not require Arena.
 2. Open MCA. It connects to the running, signed-in SC on this machine. If unavailable, show “请打开 SamuelClient 并登录，然后重试。” with Retry. An unreadable session file, unsupported version or rejected peer gets a specific recovery action. No automatic SC launch, browser sign-in, password form or guest fallback in MCA.
 3. MCA gets one short Arena access token at connection and keeps it in Go memory until expiry or session loss. It calls Arena directly. Renewal uses the same live SC session. A match or rejoin sends a credential-free Minecraft handoff to SC.
 4. Quitting SC, signing out or switching the active account immediately disconnects MCA. Cancel pending work and require a new connection. Closing a window to a still-running tray process counts as running. Exiting MCA only releases its own session.
@@ -44,7 +54,7 @@ Register both games through the same host lifecycle. Have Go publish a snapshot 
 | Owner | Responsibilities |
 | --- | --- |
 | SC host | Navigation, account selection, local session file, Core OAuth, local Arena session, handoff dispatch, download scheduling, process observation, diagnostics and OTA |
-| Minecraft | Existing instances, Java selection, loaders, mods, packs, Armorial profile selection, Yggdrasil sessions, BedWars launch |
+| Minecraft | Existing instances, Java selection, loaders, mods, packs, Microsoft online sign-in, Armorial profile selection and snapshots, Yggdrasil sessions, BedWars launch |
 | RW | Steam discovery and manual directory, build checks, Gyllir launch, profile management, injector, launch locking and readiness |
 | MCA | Matchmaking, social features, rankings, match history, handoff sender and transient Arena session |
 | Core | User authorization, rotating refresh families, recipient-specific access and revocation |
@@ -70,7 +80,7 @@ Resolve `<DataDir>/auth/session.json` using SC's portable data directory beside 
 
 Store a versioned JSON record with one optional active account (trusted issuer, client ID, verified subject, refresh token, expiry and generation), rotation state and pending revocation handles. Validate issuer and client against trusted configuration before use. Keep Core access, Armorial-derived game and MCA tokens in memory only. Store profile choices separately in SQLite. Never persist passwords or expose credentials through WebView storage, bindings or logs.
 
-Preserve existing Microsoft records in the private local `tokens.json` file during migration. Keep them separate from the Armorial refresh family. Never expose their credentials to the WebView, adopt them as an Armorial identity or use them for an Arena handoff.
+For independent Microsoft sign-in, keep device codes, refresh tokens and native sessions in Go. The WebView may display a verification URI and user code and use an opaque flow reference. Preserve existing Microsoft records in the private local `tokens.json` file during migration. Keep them separate from the Armorial refresh family. Never expose their credentials to the WebView, adopt them as an Armorial identity or use them for an Arena handoff.
 
 Use a private directory and files (0700 and 0600 on Linux, current-user ACL on Windows), including temporary files. Reject unsafe links and ownership. Serialize mutations with a process lock on a stable sibling file. Reload under lock, verify generation, write a private temporary file in the same directory, flush, atomically replace and sync directory metadata where supported. Recover only from the committed record. Report failed persistence and allow retry without claiming a saved login.
 
@@ -97,7 +107,7 @@ Extend Core's internal verification for bound human tokens. Authenticate the rec
 
 ### Minecraft
 
-Use the bound Minecraft access token to read the owner's profiles through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Use a Level 1 `POST /player/session/exchange` accepting selected profile UUID and a per-session client token. Validate the bound human token and recheck ownership and status. Return a native Yggdrasil access token, client token, selected profile and expiry in data. Bind the session to that profile and authorization family. Prevent native refresh from extending revoked authority. Pass only the native game session to the existing Minecraft launch service. Keep the native authenticate and Microsoft protocols compatible for existing consumers.
+For online Armorial play, use the bound Minecraft access token to read the owner's profiles through [Yggdrasil](../../api/openapi/hrpauth-yggdrasil-business.yaml). Use a Level 1 `POST /player/session/exchange` accepting selected profile UUID and a per-session client token. Validate the bound human token and recheck ownership and status. Return a native Yggdrasil access token, client token, selected profile and expiry in data. Bind the session to that profile and authorization family. Prevent native refresh from extending revoked authority. Pass only the native game session to the existing Minecraft launch service. Keep the native authenticate and Microsoft protocols compatible for existing consumers.
 
 For BedWars, retain the delivery ID, nonce, expiry, assignment and join validation of the existing handoff. Pin the sender session at receipt and recheck it before spawn. Require the assigned Minecraft profile under that owner. Missing or incompatible profiles open a correction path and expire with the assignment. Never substitute an offline account. Deduplicate retries by handoff ID. The match payload contains no login secrets. Use the live connection for the new MCA sender, with no cold-start invocation. Preserve legacy receiver compatibility separately.
 
@@ -121,9 +131,9 @@ SC replaces the desktop login flow described by [standalone login](../Armorial-R
 
 SC keeps exactly one Armorial account. Changing it requires sign-out followed by new browser authorization. Pin the verified issuer and immutable subject. Do not silently adopt the browser's next user during renewal. A local instance is content, never an identity or proof of authorization.
 
-Both games support multiple profiles per owner. Store a last selection per issuer, subject and game. Allow free selection among owned profiles without reauthorizing or disconnecting MCA. Switching affects subsequent launches only. Revalidate at spawn, serialize against selection changes, and cancel stale work. An active game retains its original identity. Show a picker if the remembered profile is gone. A BedWars assignment can require a specific profile for that launch without rewriting the player's default.
+Both games support multiple profiles per owner. Store a last selection per issuer, subject and game. Allow free selection among owned profiles without reauthorizing or disconnecting MCA. Switching affects subsequent launches only. Revalidate ownership for online Armorial launches and check the matching local snapshot for eligible disconnected launches. At spawn, serialize against selection changes, and cancel stale work. An active game retains its original identity. Show a picker if the remembered profile is gone. A BedWars assignment can require a specific profile for that launch without rewriting the player's default.
 
-On logout increment the local authorization generation first, cancel outstanding exchanges, close MCA channels, clear active selections and atomically replace the active record with a family-specific revocation-only handle in the pending list. Remove the refresh token in that same write. Request immediate Core family revocation, including all game descendants. On acknowledgement remove the matching handle and delete the file when empty. If offline, report remote revocation as unconfirmed and retry on connectivity. On local write failure disconnect immediately, attempt remote revocation and explicitly report incomplete disk cleanup. A new login receives a distinct family. No pending cleanup may revoke the replacement.
+On Armorial logout invalidate Minecraft snapshot eligibility immediately. Leave the independent Microsoft login intact. Then increment the local authorization generation first, cancel outstanding exchanges, close MCA channels, clear active selections and atomically replace the active record with a family-specific revocation-only handle in the pending list. Remove the refresh token in that same write. Request immediate Core family revocation, including all game descendants. On acknowledgement remove the matching handle and delete the file when empty. If offline, report remote revocation as unconfirmed and retry on connectivity. On local write failure disconnect immediately, attempt remote revocation and explicitly report incomplete disk cleanup. A new login receives a distinct family. No pending cleanup may revoke the replacement.
 
 ## Local session protocol v1
 
@@ -174,10 +184,12 @@ Use the local Linux environment for desktop release acceptance, with installed s
 | MCA cold start | With SC absent or signed out show manual recovery. With SC ready obtain one token. Multiple ordinary requests cause zero extra acquisitions. Expiry causes one new acquisition. |
 | Quit, kill, logout and switch | MCA disconnects on local channel loss, including during refresh and queued handoff. No stale results appear. Verify explicit revoke and crash lease expiry on another server replica. Restart after offline logout and verify only revocation handles survive until acknowledgement. |
 | Trust failures | Reject unsigned, wrong-product, tampered, wrong-user and development peers. Reject Arena token at Core business, Yggdrasil and Gyllir endpoints. Inspect logs, WebView storage and upgrade remnants. |
-| Workspace parity | On Linux test MC-only, RW-only, both and neither installed. Reach either workspace in one action. Verify no unrelated setup, profiles or settings leak across games. Switch during a download and a running game, then inspect progress, failure and exit under the correct game. |
-| Authorization failures | Test signed out, network loss before authorization, revoked owner, stale legacy offline selection and direct binding calls. Verify zero unauthorized spawns, no offline option, actionable recovery and no switch of identity. Confirm the unaffected game's service still works during a game-specific outage. |
+| Workspace parity | On Linux test MC-only, RW-only, both and neither installed. Reach either workspace in one action. Verify the sole install opens on first use, ties offer an equal choice and subsequent restarts restore the last visited game even after a handoff. Verify no unrelated setup, profiles or settings leak across games. Switch during a download and a running game, then inspect progress, failure and exit under the correct game. |
+| Authorization failures | Test revoked owner, reachable denial, TLS failure, service errors, stale legacy offline selection and direct binding calls. Verify no unauthorized spawn or identity substitution. Reject offline handoff and rejoin even with a snapshot. |
+| Minecraft outage | Prime two profiles with distinct names and textures. Block Core alone, then disconnect fully and restart. Launch via normal Play and instance row. Verify one notice at launch, exact in-game appearance, no online credentials and no separate offline entry. Test missing assets, profile removal, owner switch and recovery on the next launch. Sign out while disconnected and restart. Verify immediate and persistent loss of snapshot access, including pending revocation, while local management remains usable. |
+| Microsoft | Sign in and play online independently, including when Core is unreachable. Reject Microsoft failure without switching to an Armorial snapshot. Verify no change to the Armorial owner or Arena session. |
 | Minecraft | Launch an Armorial profile from the workspace and an instance row. Complete a real BedWars handoff and rejoin with the assigned profile. Reject expired, duplicate and wrong-owner requests. |
-| RW | Launch with Gyllir, rename an incompatible profile, open Multiplayer, join and reconnect. Check failed readiness and revoked grants. |
+| RW | With Core unreachable and a valid Minecraft snapshot, verify zero RW spawns. Reject Original even through old bindings. Launch with Gyllir, rename an incompatible profile, open Multiplayer, join and reconnect. Check failed readiness and revoked grants. |
 | MCA removal | Verify menus, settings, shortcuts, bindings, release archive and CI contain no RW launcher or injector. Verify parties, queue, ranking and match history. |
 
 ## Implementation handoff
