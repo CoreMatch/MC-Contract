@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MatchCoreArena Business API
-  version: 1.17.0
+  version: 1.18.0
   description: >
     Unified specification for MatchCoreArena server business interfaces.
     Delegated SamuelClient requests require an active human arena.play
@@ -789,6 +789,13 @@ paths:
         matchmaking group, members of the same matchmaking party (>= 2 of
         them in this match) share the average of their individual rating
         deltas.
+
+        Managed BedWars identity (1.18.0): when the referenced group is a
+        managed BedWars group, each participant `uuid` must be the compact
+        or hyphenated Minecraft profile UUID bound to that group member at
+        queue time. The server resolves the participant to the bound Core
+        account without substituting another owner. An unbound, wrong-owner
+        or extra profile answers `409 mca_bedwars_profile_mismatch`.
       tags: [Matches]
       security:
         - BearerAuth: []
@@ -1084,6 +1091,18 @@ paths:
         A successful party join consumes the acceptances it used.
         Invitations are managed via `/api/matchmaking/invites`.
 
+        Managed BedWars profile binding (1.18.0): when `matchmaking.bedwars`
+        is configured, `profile_uuid` is required. It is the compact
+        Minecraft profile currently selected in SamuelClient, validated
+        against Yggdrasil for the authenticated Core account and snapshotted
+        onto the queue entry. Every other party member must have accepted
+        their invitation with their own bound profile; the server revalidates
+        all bound profiles before queueing. A missing profile answers
+        `400 mca_bedwars_profile_required`; an invalid, unknown or foreign
+        profile answers `403 mca_bedwars_profile_not_owned`. Deployments
+        without managed BedWars accept the optional field and preserve the
+        legacy behavior.
+
         A background engine removes entries older than the configured
         timeout and forms matches within a rating window that widens with
         wait time; formed matches are recorded and queryable via
@@ -1115,6 +1134,14 @@ paths:
                     UUID and every other member must have accepted an
                     invitation from the caller for this match_type (see
                     /api/matchmaking/invites).
+                profile_uuid:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{32}$'
+                  description: >
+                    Compact Minecraft profile UUID selected in SamuelClient.
+                    Required when managed BedWars is enabled and validated
+                    against Yggdrasil for the authenticated Core account
+                    before any queue entry is written.
       responses:
         '201':
           description: Joined the queue
@@ -1134,6 +1161,7 @@ paths:
                           $ref: '#/components/schemas/QueueEntry'
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
@@ -1234,6 +1262,16 @@ paths:
         mca_invite_expired`) and not already accepted/rejected (`409
         mca_invite_resolved`). Accepting records the consent that a later
         party join by the inviter consumes.
+
+        Managed BedWars profile binding (1.18.0): when the server has
+        managed BedWars enabled, the invitee supplies the compact Minecraft
+        profile UUID selected in their SamuelClient. The server validates
+        that profile against Yggdrasil for the invitee's Core account and
+        stores it with the accepted consent; party join revalidates it and
+        binds it to the formed group. A missing profile answers
+        `400 mca_bedwars_profile_required`; an invalid, unknown or foreign
+        profile answers `403 mca_bedwars_profile_not_owned`. Deployments
+        without managed BedWars may omit the body.
       tags: [Matchmaking]
       security:
         - BearerAuth: []
@@ -1244,6 +1282,19 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile_uuid:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{32}$'
+                  description: >
+                    Invitee's selected compact Minecraft profile UUID.
+                    Required for managed BedWars.
       responses:
         '200':
           description: Accepted
@@ -1256,10 +1307,12 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/PartyInvite'
+        '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
 
   /api/matchmaking/invites/{id}/reject:
     post:
@@ -1386,12 +1439,15 @@ paths:
     get:
       summary: Query a player's current formed-group assignment (OPS only)
       description: >
-        Resolves the Minecraft player UUID (via HRPAuth, same trust
-        boundary as match reporting) and reports whether that player
-        currently holds a valid formed-group assignment. This is the hook
+        Resolves the Minecraft profile UUID through Yggdrasil ownership
+        (`admin/profile-owner`) to the owning Core account and reports
+        whether that account currently holds a valid formed-group
+        assignment. In managed BedWars deployments the active group member
+        must also have bound exactly this profile UUID. This is the hook
         trusted infrastructure — specifically the Velocity proxy plugin —
         uses to route a connecting player either to the game server of
         their formed match or to the lobby, with zero client-side changes.
+        RW consumers continue to use the separate Core-account UUID route.
 
         Validity (1.9.0): the player's MOST RECENT formed group is their
         assignment while (a) no reported match references that group via
@@ -1467,8 +1523,11 @@ paths:
       summary: Resolve the signed-in player's current BedWars launch assignment
       description: >
         Requires a player bearer token. The group must still be joinable by
-        the caller when the request is processed. The profile UUID uses the
-        identity recognized by Arena's existing Armorial UUID lookup.
+        the caller when the request is processed. Returns the Minecraft
+        profile UUID bound to the caller's group seat at queue time and
+        revalidates that the profile still belongs to the caller's Core
+        account. A deleted or rebound profile answers
+        `409 mca_bedwars_profile_unavailable`.
       tags: [Matchmaking]
       security:
         - BearerAuth: []
@@ -1495,6 +1554,7 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
         '502': { $ref: '#/components/responses/Error' }
 
   /api/matchmaking/rooms/{server}:
@@ -1533,9 +1593,12 @@ paths:
         Requires OPS credentials with the bedwars:room:<server> scope. Events target a server, a room and a group.
         The server applies the event only at the supplied revision and returns
         current state for duplicates or superseded revisions. Presence is a
-        complete snapshot of the active participant and reconnectable UUIDs
-        for the room. The BedWars plugin derives it from the live game on its
-        main thread. A waiting group has five minutes to confirm every member.
+        complete snapshot of the active participant and reconnectable
+        Minecraft profile UUIDs (compact or hyphenated) for the room. Every
+        participant must match the profile bound to that member of the group;
+        an unbound profile answers `409 mca_bedwars_profile_mismatch`. The
+        BedWars plugin derives presence from the live game on its main thread.
+        A waiting group has five minutes to confirm every member.
       tags: [Matchmaking]
       security:
         - BearerAuth: []
@@ -1590,6 +1653,7 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
 
   /api/metrics:
     get:
@@ -2675,6 +2739,12 @@ components:
         enqueued_at:
           type: string
           format: date-time
+        profile_uuid:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: >
+            Bound Minecraft profile UUID when the queue entry was created
+            under managed BedWars. Omitted for legacy deployments.
 
     SeasonRecord:
       type: object
@@ -2740,6 +2810,13 @@ components:
           type: string
           format: date-time
           description: When the acceptance was consumed by a party join (omitted until then)
+        profile_uuid:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: >
+            Minecraft profile UUID bound when the invitee accepted a managed
+            BedWars invitation (omitted for pending/rejected invitations and
+            legacy deployments).
 
     MatchmakingStatus:
       type: object
@@ -2853,7 +2930,10 @@ components:
         match_type: { type: string }
         profile_uuid:
           type: string
-          description: Caller identity returned by the dedicated rejoin verification endpoint.
+          pattern: '^[0-9a-f]{32}$'
+          description: >
+            Minecraft profile UUID bound to this group seat. Rejoin verifies
+            that the profile still belongs to the caller's Core account.
         public_join_target:
           type: object
           description: Player-reachable Velocity proxy, used by Samuel Client.
@@ -2912,6 +2992,12 @@ components:
           type: integer
           minimum: 1
           description: Number of seats in the assigned managed BedWars group.
+        profile_uuid:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: >
+            Bound Minecraft profile UUID for this participant in a managed
+            BedWars assignment. Omitted for legacy assignments.
         assigned:
           type: boolean
           description: Whether the player currently holds a valid assignment
