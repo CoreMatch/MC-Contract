@@ -76,6 +76,43 @@ paths:
                   - properties:
                       data: { $ref: '#/components/schemas/DirectorySnapshot' }
         default: { $ref: '#/components/responses/Failure' }
+  /v1/lobbies/resolve:
+    post:
+      operationId: resolveRWLobbyCode
+      summary: Resolve a Gyllir-assigned stable public lobby code
+      description: |
+        Level 0. Requires lobby_codes_v1 in metadata. Resolve a code only
+        against a fresh, open lobby projection for the configured deployment
+        that owns the reservation. Accept a single ASCII letter and four ASCII
+        digits after trimming whitespace. Letter case is insignificant. Codes
+        are carried in the request body and omitted from directory rows. The
+        one-row snapshot expires with its source evidence and returns the
+        configured default mode. The code grants discovery only. Normal entry
+        still applies local admission and Enhanced entry still requires its
+        socket proof. Unknown, offline and full lobbies give
+        409 rw_selection_invalid. This operation covers stable public lobbies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, game_version]
+              properties:
+                code: { type: string, examples: [A1234] }
+                game_version: { const: 176 }
+      responses:
+        '200':
+          description: Fresh directory snapshot with exactly one row in its default mode.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DirectorySnapshot' }
+        default: { $ref: '#/components/responses/Failure' }
   /v1/session/challenges/register:
     post:
       operationId: registerRWSocketChallenge
