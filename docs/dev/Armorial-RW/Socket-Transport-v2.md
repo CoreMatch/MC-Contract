@@ -14,7 +14,7 @@ Cascade can move an admitted Enhanced player between its lobby and a hosted Aval
 
 A source configured with `enhanced_with_normal` retains Normal as its directory default. When the publisher reports live Enhanced support, Gyllir advertises an alternate verification version in `GET /v1/lobbies?view=modes`. Updated injectors display a distinct Enhanced row for that same lobby and endpoint. They bind the confirmation to its mode and decline the connection if the mode disappears. The legacy directory views keep their existing rows and fields.
 
-LAN and explicit host and port input use stock networking. The [planned Direct Join code flow](Specification-Draft.md#gyllir-directory-and-invitations) requires Gyllir resolution before dialing. It does not extend the v2 lobby hello to accept arbitrary room selectors. A selected directory row or authorized transfer that fails requires a new user action. It cannot retry as stock or switch to v1.
+LAN and explicit host and port input use stock networking. In a Gyllir launch, [Direct Join resolves a stable lobby code](../../api/openapi/armorial-rw-business.yaml#/paths/~1v1~1lobbies~1resolve) before dialing in the resolved default mode. The v2 hello accepts the exact lobby and the authorized transfer forms above. A failed directory selection or transfer requires a new user action and keeps its selected verification mode.
 
 ## Standalone Avalon configuration contract
 
