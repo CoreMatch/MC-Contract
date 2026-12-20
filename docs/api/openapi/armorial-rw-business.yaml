@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.8.0
+  version: 0.8.1
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -43,6 +43,11 @@ info:
     Version 0.8.0 implements the publisher directory, selection and v3
     destination operations in Gyllir and removes their x-planned markers. Core
     registers the rw_selection_bind service scope alongside the reused scopes.
+    Version 0.8.1 adds the optional public_entry_id response field to
+    DirectoryRow and DirectorySelectResult; clients require it for v3
+    Enhanced transport and never guess the entry identity. Gyllir 0.8.0 does
+    not yet emit this field, so v3 client integration fails closed until the
+    issuer returns it.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -1662,6 +1667,11 @@ components:
         game_version: { type: integer, const: 176 }
         mode: { type: string, enum: [normal, enhanced] }
         transport_revision: { type: integer, enum: [2, 3] }
+        public_entry_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Stable public entry identifier of the configured publisher. Required when transport_revision is 3.
     DirectoryBrowseResult:
       type: object
       additionalProperties: false
@@ -1701,6 +1711,11 @@ components:
           description: Random short-lived single-use reference with at least 128 bits of entropy.
         expires_at: { type: string, format: date-time }
         transport_revision: { type: integer, enum: [2, 3] }
+        public_entry_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Stable public entry identifier of the configured publisher. Required when transport_revision is 3.
     InvitationResolveInput:
       type: object
       additionalProperties: false
