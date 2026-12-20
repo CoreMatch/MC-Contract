@@ -1,5 +1,7 @@
 # Online RW lobbies, profile startup and Gyllir invitations
 
+> **Status note · 2026-12-20.** SamuelClient v0.4.0 is the sole released desktop launcher and RW provider. Where this specification says "both providers", "launcher and Arena profile creation" or "the normally installed launcher", read SamuelClient only: the standalone launcher is withdrawn and MatchCore Arena Client no longer launches or profiles Rusted Warfare. The target behaviors, contracts and acceptance below remain in force.
+
 **Follow-up specification · 2026-12-18 · target behavior for desktop build 176.** This document follows [Avalon lobby and Cascade transfers](../Cascade/Avalon-Lobby-and-Cascade-Transfers.md). It defines the release across Armorial-Gyllir, RW launch providers, RW-Mod-Injector, Cascade, Avalon and Avalon Helper. The behaviors below apply by default to their respective entry points. Protocol revisions, message shapes and numeric limits proposed here are design inputs for implementation. The [published HTTP contract](../../api/openapi/armorial-rw-business.yaml), [backend v1](../Cascade/Cascade-Backend-v1.md) and [socket v2](Socket-Transport-v2.md) continue to govern existing peers. This document makes no claim of deployment.
 
 ## Scope and authority

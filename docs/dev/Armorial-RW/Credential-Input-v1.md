@@ -1,5 +1,7 @@
 # Java agent credential input v1
 
+> **Status note · 2026-12-20.** SamuelClient v0.4.0 is the released provider and constructs this local frame in its `armorial-rw` launch mode. The standalone launcher and the Arena provider mentioned below are withdrawn or retired ([Standalone-Login-v1](Standalone-Login-v1.md), [Arena launch](../Cascade/RW-Arena-Lobby-Draft.md)); the provider boundary and frame remain unchanged.
+
 **Local API v1 · 2026-12-17.** Part of the [Gyllir draft](Specification-Draft.md#pre-launch-verification). The [JSON Schema](credential-input-v1.schema.json) describes the credential object. The Linux build 176 injector implements this input in its `armorial-rw` startup mode.
 
 ## Provider boundary

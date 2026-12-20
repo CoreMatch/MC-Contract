@@ -1,5 +1,7 @@
 # Gyllir — independent authentication and lobby discovery
 
+> **Status note · 2026-12-20.** SamuelClient v0.4.0 is the released desktop launcher and RW provider (Armorial Core OAuth plus scoped `rw.profiles`/`rw.launch` grants). The standalone launcher path referenced below is withdrawn ([Standalone-Login-v1](Standalone-Login-v1.md)), and the Arena desktop provider is retired ([Arena launch](../Cascade/RW-Arena-Lobby-Draft.md)). Where this draft refers to both providers, the standalone launcher, an Arena provider or Arena desktop, read the shipped product as SamuelClient only; the body below is otherwise unchanged.
+
 **Implementation draft · 2026-12-18.** This proposal describes the next protocol alongside the [existing Arena integration](../Cascade/RW-Arena-Lobby-Draft.md). It changes no deployed interfaces.
 
 The [complete follow-up specification](Online-Lobbies-and-Invitations.md) governs system host presentation, online profile compatibility, the next directory, exact joins, display and release acceptance. It takes precedence over earlier design options for these features. Existing interface versions remain in force until their successors ship.
