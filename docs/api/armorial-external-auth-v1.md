@@ -93,7 +93,7 @@ reverse-proxy and application logging.
 | `POST /external-auth/flows/{id}/link/prepare` | Level 1 and browser proof | `browser_proof`. Requires a recent Core login with a different primary credential, including its normal second factor if required. Returns `confirmation_id` and the active account display label. |
 | `POST /external-auth/flows/{id}/link` | Level 1 and browser proof | `browser_proof`, `confirmation_id`, and `confirmed: true`. Requires the same Core session and account validated during preparation. Returns `linked`. |
 | `POST /external-auth/flows/{id}/cancel` | Level 0 and browser proof | `browser_proof`. Cancels an unfinished flow. An already canceled flow returns success. |
-| `POST /services/external-auth/providers/{id}/revoke-sessions` | Level 2, dedicated operator authorization | Requires an already disabled provider and an incident reference. Returns the provider's new revocation generation. The same provider and incident reference return the previously applied generation without revoking a newer one. A service's provider credentials cannot use this operation. |
+| `POST /services/external-auth/providers/{id}/revoke-sessions` | Level 2, dedicated operator authorization | Requires an already disabled provider and an incident reference. Returns the provider's new revocation generation. The same provider and incident reference return the previously applied generation without revoking a newer one. Only a separate operator service identity provisioned through Armorial service credential management with `ops.external_auth.revoke_sessions` can call this operation. A service's provider credentials cannot use it. |
 
 The provider returns the browser to the fixed WebUI
 `/external-auth/return#flow_id=…&receipt=…` only after Core accepts the
@@ -260,7 +260,11 @@ with the provider and its current session generation. Carry provenance
 through refresh, rotation and credentials derived from the site session
 where Core issues them. If a derived credential path cannot enforce that
 provenance, reject its issuance from an external-origin session until the
-path is wired. Core rejects an older generation on token
+path is wired. This is a first-release limitation. The intended behavior is
+for third-party login to work wherever ordinary Armorial login does. Track
+SamuelClient and any other remaining exchanges for follow-up, extend
+their revocation chain and acceptance coverage, and remove the temporary
+restriction when those paths are verified. Core rejects an older generation on token
 validation and exchange even if asynchronous physical cleanup is pending.
 Use current authoritative state for this check. The revocation does not
 affect sessions originating from password or Passkey, or sessions from
@@ -291,7 +295,8 @@ provider HTTP responses or identifying an existing account owner.
 | Incident revocation | Access and refresh minted via the selected service are rejected. Local and other-provider sessions continue working. |
 | Existing users and registrants | Standard password and Passkey login, CAPTCHA, recovery and ordinary account registration retain their behavior. |
 
-Use one reference microservice that performs a real identity check through
+Use a new, independent reference microservice restricted to dedicated
+acceptance accounts. It performs a real identity check through
 its own login flow and exercises enrollment, assertion, cancellation and
 stable subject mapping. In the target environment, provision a dedicated
 test identity and provider grant, use the normal public WebUI with an
