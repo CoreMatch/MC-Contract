@@ -74,6 +74,8 @@ Follow [credential input v1](Credential-Input-v1.md) for all launch providers. K
 
 Pin the validated identity for the run. On detecting a changed canonical binding, require a new launch before another online connection. A rename on the next launch updates the same file. A disabled or revoked profile cannot obtain a fresh proof. Normal TCP cannot attest to online profile ownership or enforce remote revocation by itself. The native digest still uses the selected client UUID and the native server UUID. Keep Enhanced's issuer- and deployment-scoped effective identity distinct from that digest and from local account login.
 
+**Implementation evidence · 2026-12-20.** Lossless name checks ship in Gyllir `8022970`, SamuelClient `f93d8fb` and RW-Mod-Injector `00ec3e0`. The injector's premain validates the launch's `selected_profile`, installs and verifies the build 176 hooks before touching game classes, creates the per-installation, per-issuer and per-profile preferences file, and stops before readiness on any failure. A real bundled build 176 JVM probe (`scripts/probe-preferences.sh`) verified on Linux that the isolated file loaded with the canonical name and profile UUID, Original stayed byte-identical, a stale machine key did not rotate the UUID, unrelated settings survived a native save, and the nickname field stayed read-only with edited values reverted on alternate save paths. Self-tests cover Unicode, supplementary-character lengths, edge whitespace, missing identity insertion, duplicate entries, locking and recovery backups. This covers the profile startup slice only; full release acceptance remains open.
+
 ## Gyllir directory and code authority
 
 ### Registration and ownership
