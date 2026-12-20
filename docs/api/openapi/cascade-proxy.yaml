@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cascade Proxy Management API
-  version: 1.7.0
+  version: 1.8.0
   description: >
     HTTP management surface of the Cascade edge proxy itself (the backend
     control plane it forwards to is specified separately in
@@ -37,7 +37,10 @@ info:
     distinct authorities; unconfigured callers are denied by default), and
     these endpoints require the token even though the surrounding management
     surface is network-gated. The routes landed in the Cascade runtime on
-    2026-12-16.
+    2026-12-16. v1.8.0 (2026-12-20) deprecates the legacy Arena
+    `/api/rw/bindings/decision` route and the legacy Arena projection mode
+    without the Gyllir issuer headers; both are scheduled for removal.
+    `GET /api/rw/lobby-projection` remains the Gyllir v2 directory projection.
 servers:
   - url: /
 paths:
@@ -610,7 +613,9 @@ paths:
         the configured directory reader client ID. Cascade serves the configured
         downstream lobby. Standalone Avalon uses this same representation for
         its local lobby with no transfer ports. The projection contains only
-        lobby identity, status and capacity data.
+        lobby identity, status and capacity data. The legacy Arena projection
+        mode without X-Armorial-RW-Issuer is scheduled for retirement (1.8.0,
+        2026-12-20); Gyllir v2 directory readers use the issuer-versioned form.
       security: [{ rwServiceBearer: [] }]
       responses:
         '200':
@@ -648,9 +653,10 @@ paths:
         default: { $ref: 'matchcorearena-business.yaml#/components/responses/RWError' }
   /api/rw/bindings/decision:
     post:
+      deprecated: true
       operationId: applyRWBindingDecision
-      summary: Apply the verified account's first-use binding decision
-      description: Level 2 scoped OAuth2 service token, scope rw_binding_decide. Attempt, account and deadline must match the retained pending association. Repeat of the identical decision returns the same outcome; a competing owner cannot be replaced.
+      summary: Apply the verified account's first-use binding decision (deprecated)
+      description: Scheduled for retirement (1.8.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 2 scoped OAuth2 service token, scope rw_binding_decide. Attempt, account and deadline must match the retained pending association. Repeat of the identical decision returns the same outcome; a competing owner cannot be replaced.
       security: [{ rwServiceBearer: [] }]
       requestBody:
         required: true

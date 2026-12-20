@@ -1,5 +1,7 @@
 # Arena RW private transport v1
 
+> **Superseded · 2026-12-20.** The Arena desktop launch channel and its Arena binding flow are retired with [the lobby draft](RW-Arena-Lobby-Draft.md); MatchCore Arena Client v0.1.0 no longer bundles or launches the Rusted Warfare adapter. The bounded JSON framing and TLS rules below are inherited by [Gyllir socket transport v2](../Armorial-RW/Socket-Transport-v2.md); the desktop launch channel, `lobbies.read`, `connection.approve` and `game.status` messages are historical only.
+
 Implementation contract for the optional Linux launch in the [lobby draft](RW-Arena-Lobby-Draft.md). It does not change stock game or Avalon backend packets.
 
 ## Framing and limits

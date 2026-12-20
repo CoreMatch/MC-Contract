@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MatchCoreArena Business API
-  version: 1.18.0
+  version: 1.19.0
   description: >
     Unified specification for MatchCoreArena server business interfaces.
     Delegated SamuelClient requests require an active human arena.play
@@ -9,6 +9,9 @@ info:
     rejoin, without positive caching or operations privileges.
     Authentication via HRPAuth OAuth2 Authorization Code + PKCE.
     All protected endpoints require `Authorization: Bearer <access_token>`.
+    Version 1.19.0 (2026-12-20) deprecates the legacy /api/rw/* Arena desktop
+    launch and binding routes; they are scheduled for removal after
+    SamuelClient v0.4.0 and MatchCore Arena Client v0.1.0 retired that flow.
 servers:
   - url: /
 paths:
@@ -1958,9 +1961,10 @@ paths:
 
   /api/rw/lobbies:
     get:
+      deprecated: true
       operationId: readRWLobbies
-      summary: Read the public Cascade lobby snapshot
-      description: Level 0. No credentials or CORS. Empty success is distinct from unavailable status; the response is limited to 64 KiB.
+      summary: Read the public Cascade lobby snapshot (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 0. No credentials or CORS. Empty success is distinct from unavailable status; the response is limited to 64 KiB.
       security: []
       responses:
         '200':
@@ -1984,9 +1988,10 @@ paths:
         '503': { $ref: '#/components/responses/RWError' }
   /api/rw/approval:
     post:
+      deprecated: true
       operationId: approveRWConnection
-      summary: Approve one live Cascade connection
-      description: Level 1 human user only. The authenticated UID determines Core UUID; clients cannot supply it. Approval is bound to the selected lobby, destination, challenge and launch.
+      summary: Approve one live Cascade connection (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 1 human user only. The authenticated UID determines Core UUID; clients cannot supply it. Approval is bound to the selected lobby, destination, challenge and launch.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -2007,9 +2012,10 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/bindings/status:
     post:
+      deprecated: true
       operationId: readOwnRWBindingAttempt
-      summary: Read the caller's pending or completed binding decision
-      description: Level 1 human user only. A foreign or unknown attempt is not disclosed. Only pending consent exposes the short identity reference, name and lobby.
+      summary: Read the caller's pending or completed binding decision (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 1 human user only. A foreign or unknown attempt is not disclosed. Only pending consent exposes the short identity reference, name and lobby.
       security: [{ BearerAuth: [] }]
       requestBody:
         $ref: '#/components/requestBodies/RWBindingLookup'
@@ -2018,9 +2024,10 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/bindings/decision:
     post:
+      deprecated: true
       operationId: decideOwnRWBindingAttempt
-      summary: Confirm or cancel a pending binding
-      description: Level 1 human user only. Repeating the exact decision is idempotent; reversing it conflicts. Confirmation grants no new game connection.
+      summary: Confirm or cancel a pending binding (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 1 human user only. Repeating the exact decision is idempotent; reversing it conflicts. Confirmation grants no new game connection.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -2039,9 +2046,10 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/challenges/register:
     post:
+      deprecated: true
       operationId: registerRWChallenge
-      summary: Register a challenge generated for one live TLS socket
-      description: Level 2 scoped OAuth2 service token, scope rw_challenge_register. The verified Cascade principal fixes the deployment. The server stores a digest, applies a 30-second deadline and refuses duplicate attempts and challenges.
+      summary: Register a challenge generated for one live TLS socket (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 2 scoped OAuth2 service token, scope rw_challenge_register. The verified Cascade principal fixes the deployment. The server stores a digest, applies a 30-second deadline and refuses duplicate attempts and challenges.
       security: [{ RWServiceBearer: [] }]
       requestBody:
         required: true
@@ -2057,9 +2065,10 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/challenges/consume:
     post:
+      deprecated: true
       operationId: consumeRWChallenge
-      summary: Atomically consume one approved challenge
-      description: Level 2 scoped OAuth2 service token, scope rw_challenge_consume. Only the originating principal and live connection can consume. Pending returns 202. A successful result is never returned a second time.
+      summary: Atomically consume one approved challenge (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 2 scoped OAuth2 service token, scope rw_challenge_consume. Only the originating principal and live connection can consume. Pending returns 202. A successful result is never returned a second time.
       security: [{ RWServiceBearer: [] }]
       requestBody:
         required: true
@@ -2088,9 +2097,10 @@ paths:
         default: { $ref: '#/components/responses/RWError' }
   /api/rw/service/bindings/pending:
     post:
+      deprecated: true
       operationId: submitRWPendingBinding
-      summary: Submit an unclaimed RW identity observed on a verified connection
-      description: Level 2 scoped OAuth2 service token, scope rw_binding_submit. Account, lobby and launch derive from the consumed attempt. Identical retries do not extend the five-minute consent deadline.
+      summary: Submit an unclaimed RW identity observed on a verified connection (deprecated)
+      description: Scheduled for retirement (1.19.0, 2026-12-20); the Arena desktop RW launch flow is retired. Do not use for new work. Level 2 scoped OAuth2 service token, scope rw_binding_submit. Account, lobby and launch derive from the consumed attempt. Identical retries do not extend the five-minute consent deadline.
       security: [{ RWServiceBearer: [] }]
       requestBody:
         required: true

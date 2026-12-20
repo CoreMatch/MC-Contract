@@ -1,5 +1,7 @@
 # Rusted Warfare 1.15 on Linux — Arena launch and Cascade lobby discovery
 
+> **Superseded · 2026-12-20.** The Arena desktop launch flow below is retired. SamuelClient v0.4.0 owns Rusted Warfare launch, profile management and Gyllir authorization, and MatchCore Arena Client v0.1.0 has no Rusted Warfare entry points or bundled adapter. The Arena Server directory, approval, binding and service routes and Cascade's Arena binding-decision path are scheduled for retirement as listed under [Retirement schedule](#retirement-schedule). The historical design and implementation evidence below remain for traceability only.
+
 **Design draft · 2026-12-16.** Product choices below are agreed. The planned OpenAPI operations and [private transport v1](RW-Arena-Transport-v1.md) define the implementation interfaces. They do not change deployed behavior until those implementations land.
 
 ## First release
@@ -316,3 +318,18 @@ At 04:30 local time, only the disposable `QA02` Avalon process was paused, and i
 - MatchCoreArena-Server `289ae1e` — `internal/auth/client.go::LookupTokenUUID` and the [Armorial verification API](../../api/openapi/hrpauth-business.yaml).
 - Cascade `a1d437d` — `internal/backend/directory.go::SnapshotRooms`, `internal/proxy/server.go::handleConnection`, `internal/proxy/session.go::bindRegisteredPlayer`, `restoreAuth`, `activateSignIn`, `internal/proxy/lobby.go::handleLobbyReply` and `internal/proxy/hosted.go::redirectToHosted`.
 - Avalon `b3f1b3a` — `internal/net/gateway/rooms.go::buildSummary` and `internal/net/gateway/control.go`.
+
+## Retirement schedule
+
+The desktop launch flow is retired as of 2026-12-20. The following legacy surfaces remain only until their removal is scheduled and deployed; no new consumer may adopt them.
+
+| Surface | Location | Status |
+| --- | --- | --- |
+| Public directory and approval routes `GET /api/rw/lobbies`, `POST /api/rw/approval` | MatchCoreArena-Server, [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml) | Deprecated; scheduled for removal. |
+| Own-binding and service routes `POST /api/rw/bindings/status`, `POST /api/rw/bindings/decision`, `POST /api/rw/service/challenges/register`, `POST /api/rw/service/challenges/consume`, `POST /api/rw/service/bindings/pending` | MatchCoreArena-Server, [Arena OpenAPI](../../api/openapi/matchcorearena-business.yaml) | Deprecated; scheduled for removal. |
+| `rw` configuration, `rw_directory`/`rw_attempts`/`rw_projection_client` services and handlers, `rw_directory_*` metrics, migrations m008/m009 | MatchCoreArena-Server | Scheduled for removal with the routes above; keep migration history intact. |
+| `POST /api/rw/bindings/decision`, Arena binding-decision store, and the legacy `armorial_issuer`-absent Arena branch | Cascade, [Cascade OpenAPI](../../api/openapi/cascade-proxy.yaml) | Deprecated; scheduled for removal. Keep `GET /api/rw/lobby-projection` and the `rw_arena` projection/verifier settings used by Gyllir v2. |
+| Arena launch and private transport design | [RW-Arena-Lobby-Draft.md](RW-Arena-Lobby-Draft.md), [RW-Arena-Transport-v1.md](RW-Arena-Transport-v1.md) | Superseded; historical record only. |
+| Gyllir `standalone_login` capability and `/v1/account/*` routes | Armorial-Gyllir, [Gyllir OpenAPI](../../api/openapi/armorial-rw-business.yaml) | Withdrawn with [Standalone-Login-v1](../Armorial-RW/Standalone-Login-v1.md); removal scheduled. |
+
+`GET /api/rw/matchmaking/assignment/{coreUuid}` remains in use by MCA-Cascade and is outside this retirement list.

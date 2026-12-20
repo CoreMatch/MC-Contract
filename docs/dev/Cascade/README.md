@@ -31,13 +31,16 @@ defines the prerequisite split between lobby interactions, authentication,
 directory ownership, plugin requests and confirmed transfer outcomes.
 
 [Gyllir authentication and discovery](../Armorial-RW/Specification-Draft.md)
-proposes a launcher-independent successor to the Arena integration. It covers
+proposes a launcher-independent successor to the Arena integration (status
+note 2026-12-20: SamuelClient is the released desktop provider). It covers
 same-issuer verification, the stock compatibility boundary and the planned
 [Gyllir directory and invitations](../Armorial-RW/Specification-Draft.md#gyllir-directory-and-invitations).
 
 [RW desktop launch and lobby discovery](RW-Arena-Lobby-Draft.md) covers the
-Linux Arena launch flow, native lobby list and same-port Cascade sign-in.
-The draft includes offline compatibility fixtures and proposed interfaces.
+retired Linux Arena launch flow, native lobby list and same-port Cascade
+sign-in. It is superseded as of 2026-12-20 and carries the retirement schedule
+for the legacy Arena RW routes; the draft includes offline compatibility
+fixtures and proposed interfaces.
 
 [Relay-style player rooms specification](Cascade-Relay-Rooms-Spec.md)
 defines the approved stock-client flow, scope and delivery checkpoints.
