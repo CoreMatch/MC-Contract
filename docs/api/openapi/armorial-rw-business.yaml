@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.7.0
+  version: 0.7.1
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -25,6 +25,21 @@ info:
     rw_profile_rename_required on new grants until it is renamed with the same
     ID. It also registers the next publisher directory, selection and v3
     Enhanced destination operations ahead of their implementation.
+    Version 0.7.1 finalizes those next operations. AccessPolicy is public,
+    code-only or code-and-lobby: public and code-and-lobby appear in browse and
+    resolve by code, while code-only resolves by code only and never appears in
+    the directory. Closed and disabled states are expressed by destination
+    state, not by a private access policy. Publisher writes, selection binding
+    and v3 destination writes carry an explicit request_id idempotency key;
+    retrying the same principal and request_id replays the original result and a
+    different payload at the same key returns 409 rw_attempt_conflict. Publisher
+    operations reuse the resource-bound rw_invitation_manage scope, selection
+    binding uses rw_selection_bind, v3 destination registration and consumption
+    reuse rw_challenge_register and rw_challenge_consume, and player approval
+    keeps the existing RWPlayer launch credential. destination_id is generated
+    and persisted by the publisher: a public lobby keeps its destination_id
+    across restarts and each room generation uses a new independent ID. Register
+    does not return destination_id.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -36,7 +51,12 @@ paths:
         Level 0. The issuer is an opaque identifier. Clients use their
         independently configured root. standalone_login_v1 is withdrawn as of
         0.6.0; clients must not rely on it or call the withdrawn account
-        operations.
+        operations. verification_versions includes 2 for the existing lobby
+        socket proof and 3 for exact-destination Enhanced verification. The
+        capabilities list includes publisher_directory_v1,
+        directory_browse_v1, directory_selection_v1, selection_binding_v1 and
+        destination_verification_v3 alongside the existing v1 and v2
+        capabilities.
       responses:
         '200':
           description: Public metadata.
@@ -798,13 +818,19 @@ paths:
       operationId: registerRWPublisher
       summary: Register or resume a publisher with its stable lobby reservation
       description: |
-        Level 2 publisher service scoped to the configured issuer, deployment,
-        publisher kind, permitted stable lobby IDs and allowed public endpoints.
-        Register or resume establishes the writer epoch, durable lobby code
-        reservation, freshness deadline and renewal interval. A new writer
-        obtains a higher epoch through an authenticated takeover; the previous
-        writer is fenced. Never accept a preferred code, unrecognized endpoint,
-        downstream port, loopback address, service URL or reservation handle.
+        Level 2 publisher service with a resource-bound rw_invitation_manage
+        token scoped to the configured issuer, deployment, publisher kind,
+        permitted stable lobby IDs and allowed public endpoints. Register or
+        resume establishes a new higher writer epoch through an authenticated
+        takeover, fencing the previous writer, and returns the durable stable
+        lobby code reservation, freshness deadline and renewal interval. Retry
+        with the same principal and request_id replays the original result.
+        destination_id values are generated and persisted by the publisher: a
+        lobby keeps its ID across restarts and each room generation uses a new
+        independent ID; this operation does not return destination_id. Never
+        accept a preferred code, unrecognized endpoint, loopback or internal
+        address, downstream port, service URL or reservation handle. A 5 s
+        heartbeat interval and 15 s exclusive freshness deadline apply.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -828,15 +854,21 @@ paths:
       operationId: upsertRWPublisherDestination
       summary: Upsert or renew a live destination and its route evidence
       description: |
-        Level 2 publisher service bound to the same deployment, lobby and
-        endpoint grant. Submit the writer epoch, monotonic revision,
-        destination and generation identity, live state, capacity, occupancy,
-        access policy, localized label, route revision and evidence age.
-        Equal revision and identical content return the original result;
-        changed content at the same revision is rejected. Accepted revisions
-        are monotonic within an epoch. A private active assignment is returned
-        only to its owning publisher. Lobby fullness and child-room eligibility
-        are evaluated separately.
+        Level 2 publisher service bound to the same deployment, stable lobby ID,
+        publisher identity and allowed public endpoint, using the
+        rw_invitation_manage scope. Submit the current writer epoch, monotonic
+        revision, publisher-generated destination and generation identity, live
+        state, capacity, occupancy, AccessPolicy, localized label, route
+        revision and evidence age. Equal revision and identical content return
+        the original result without extending the deadline; changed content at
+        the same revision returns rw_attempt_conflict. Accepted revisions are
+        monotonic within an epoch. A stale or fenced writer epoch returns
+        rw_attempt_conflict. A private active code assignment is returned only
+        to its owning publisher where applicable. Lobby fullness and child-room
+        eligibility are evaluated separately, so a healthy ingress keeps an
+        open child joinable while its waiting lobby is full. Closing is terminal
+        and leaves a tombstone that stale heartbeats cannot resurrect. Retry
+        with the same principal and request_id replays the original result.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -860,12 +892,15 @@ paths:
       operationId: withdrawRWPublisherDestination
       summary: Withdraw or reconcile a destination generation
       description: |
-        Level 2 owner with writer epoch, destination identity, generation and
-        expected revision. Returns the terminal or suspended state, the
-        authoritative accepted revision and outstanding owned records for
-        recovery. Withdrawal leaves a tombstone so delayed heartbeats cannot
-        resurrect a closed generation. A lost or uncertain response is
-        reconciled by the same request and generation.
+        Level 2 owner with the rw_invitation_manage scope, current writer epoch,
+        publisher-generated destination identity, generation and expected
+        revision. Returns the terminal withdrawn state, the authoritative
+        accepted revision and outstanding owned records for recovery. Withdrawal
+        leaves a tombstone so delayed heartbeats cannot resurrect a closed
+        generation, invalidates pending selections and releases the room code
+        after quarantine. A lost or uncertain response is reconciled by the
+        same principal, request_id and generation. Stale writer epochs and
+        conflicting expected revisions return rw_attempt_conflict.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -889,11 +924,17 @@ paths:
       operationId: browseRWDirectory
       summary: Browse the bounded public internet directory
       description: |
-        Level 0. Query the requested game build, supported capabilities and an
-        optional opaque cursor. Return issuer, observation time, expiry,
-        snapshot ID, eligible rows and next cursor. Pages hold at most 64 rows
-        and 64 KiB with stable ordering and a unique destination tie-breaker.
-        Cursors bind issuer, snapshot, filters and expiry. Exclude private
+        Level 0. Query game build 176, optional comma-separated transport
+        capability tokens (transport_v2, transport_v3) and an optional opaque
+        cursor. When capabilities names a supported transport token, only rows
+        whose transport_revision it advertises are returned. Return issuer,
+        observation time, expiry, snapshot ID, eligible rows and next cursor.
+        Pages hold at most 64 rows and 64 KiB with stable ordering and a unique
+        destination tie-breaker. Cursors bind issuer, snapshot, filters and
+        expiry; malformed cursors return rw_request_invalid and expired or
+        unknown snapshots return rw_selection_invalid. Only public and
+        code-and-lobby destinations in an open, joinable state with fresh
+        publisher and route evidence appear. Exclude code-only and private
         player rooms, player data, internal IDs and private routes. Never
         expose a code in anonymous rows. The v1 lobby-only projection stays
         available to existing readers with its original shape.
@@ -928,10 +969,10 @@ paths:
       description: |
         Level 0. Bind the request to the snapshot, row ID, observed generation,
         mode, endpoint and build. A fresh matching destination returns a
-        short-lived single-use selection with at least 128 bits of entropy;
-        stale rows, changed endpoints or expired snapshots return
-        rw_selection_invalid. Revalidate again on confirmation so a stale row
-        cannot redirect to another generation.
+        short-lived single-use selection with at least 128 bits of entropy and
+        a 30 s lifetime; stale rows, changed endpoints, expired snapshots or a
+        visibility reduction return rw_selection_invalid. Revalidate again on
+        confirmation so a stale row cannot redirect to another generation.
       security: []
       requestBody:
         required: true
@@ -956,10 +997,11 @@ paths:
       summary: Resolve an invitation code for a player or scoped publisher entry
       description: |
         Level 0 online adapter with code and build, or Level 2 entry with a
-        resource-bound publisher scope for stock input. Return only an eligible
-        destination and selection for the caller's allowed public entry. A
-        scoped variant returns no foreign result or owner information. Unknown,
-        foreign, retired and malformed codes share the same rw_selection_invalid
+        resource-bound rw_invitation_manage token, deployment_id and
+        public_lobby_id for stock input. Return only an eligible destination and
+        selection for the caller's allowed public entry. The scoped variant
+        returns no foreign result or owner information. Unknown, foreign,
+        retired, closed and malformed codes share the same rw_selection_invalid
         response, so a private room is not disclosed. A code grants discovery
         only and reserves no seat.
       security: [{}, { CascadeService: [] }]
@@ -985,12 +1027,15 @@ paths:
       operationId: bindRWSelection
       summary: Atomically claim a selection for one designated entry connection
       description: |
-        Level 2 designated entry service. Claim the opaque selection for the
-        exact destination, actual endpoint, connection mode and request
-        correlation. Consumption is single use and binds only this connection;
-        it grants no identity, admission or host role. A stale, already used,
-        wrong-entry or wrong-endpoint selection returns rw_selection_invalid
-        or rw_attempt_conflict.
+        Level 2 designated entry service with the rw_selection_bind scope.
+        Claim the opaque selection for the exact destination, actual endpoint,
+        connection mode, request correlation and request_id. Consumption is
+        single use and atomic across replicas and binds only this connection; it
+        grants no identity, admission or host role. Retry with the same
+        principal and request_id replays the original claim. A stale, expired or
+        wrong-endpoint selection returns rw_selection_invalid; an already used
+        selection or a reused request_id with a different payload returns
+        rw_attempt_conflict.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -1014,12 +1059,18 @@ paths:
       operationId: registerRWDestinationAttempt
       summary: Register a v3 exact-destination Enhanced socket attempt
       description: |
-        Level 2 verifier service scoped to the actual public listener. Requires
-        verification_version 3 and exactly one initial selection or authorized
-        transfer reference. Validate the listener, public entry, generation
-        and mode, then register a fresh attempt and challenge digest with a 30 s
-        exclusive deadline. Transfers also supply the previous consumed attempt
-        ID. Never disclose the challenge or a player.
+        Level 2 verifier service bound to the actual public listener, using the
+        rw_challenge_register scope. Requires verification_version 3, build 176,
+        enhanced mode and exactly one initial selection or authorized transfer
+        reference; transfers also supply the previous consumed attempt ID.
+        Validate the listener, public entry, generation, route revision and mode,
+        consume the selection once, then register a fresh attempt and challenge
+        digest with a 30 s exclusive deadline. A transfer binds to the live
+        destination of the previous consumed attempt, or the entry's live public
+        lobby destination when the previous attempt is a v2 lobby proof. Retry
+        with the same principal and request_id replays the original result; a
+        duplicate attempt ID returns rw_attempt_conflict. Never disclose the
+        challenge or a player.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -1048,12 +1099,14 @@ paths:
       operationId: consumeRWDestinationApproval
       summary: Consume one v3 destination approval as the originating verifier
       description: |
-        Level 2 verifier service scoped to the original listener. Match the
-        attempt, challenge digest, destination, entry, generation and build.
-        Recheck route, launch and account eligibility. Consume once atomically
-        and return the matching attempt ID and eligible transfer ports. Pending
-        is never success. Return a profile only on the first successful
-        consume; never return a reusable grant.
+        Level 2 verifier service bound to the original public listener, using
+        the rw_challenge_consume scope. Match the attempt, challenge digest,
+        destination, entry, generation and build. Recheck route, launch and
+        account eligibility. Consume once atomically and return the matching
+        attempt ID, profile and eligible transfer ports. 202 means approval is
+        still pending and is never success. Return a profile only on the first
+        successful consume; a consumed attempt returns rw_attempt_conflict and
+        never yields a reusable grant.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -1070,6 +1123,15 @@ paths:
                   - $ref: '#/components/schemas/Success'
                   - properties:
                       data: { $ref: '#/components/schemas/DestinationConsumeResult' }
+        '202':
+          description: Awaiting client approval. The original challenge deadline is unchanged.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object, maxProperties: 0 }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/destinations/join:
     x-planned: true
@@ -1077,12 +1139,13 @@ paths:
       operationId: approveRWDestinationJoin
       summary: Approve a v3 destination challenge with the launch credential
       description: |
-        Level 1 delegated RW player. Revalidate the bearer and launch. Match
-        the challenge digest, exact destination, generation, original verifier
-        principal and transfer reference when present. Pin the approval to the
-        attempt and launch; an identical retry before consumption returns the
-        same decision without extending the deadline. Send no bearer to a game
-        server.
+        Level 1 delegated RW player launch credential. Revalidate the bearer and
+        launch. Match the challenge digest, exact destination, generation,
+        original verifier principal, public entry, endpoint and transfer
+        reference when present. Pin the approval to the attempt and launch; an
+        identical retry before consumption returns the same decision without
+        extending the deadline, and the same principal and request_id replays
+        the original acknowledgement. Send no bearer to a game server.
       security: [{ RWPlayer: [] }]
       requestBody:
         required: true
@@ -1482,15 +1545,26 @@ components:
       enum: [public_lobby, player_room, delegated_room]
     AccessPolicy:
       type: string
-      enum: [public, code-only, code-and-lobby, private]
+      enum: [public, code-only, code-and-lobby]
+      description: |
+        Public visibility and admission policy. public and code-and-lobby are
+        equivalent for visibility: both appear in the internet directory and
+        resolve by code. code-only is invitation-only: it resolves by code and
+        never appears in browse, count, search or pagination results. Closed,
+        disabled and retired destinations are expressed by destination state and
+        withdrawal, not by this policy. Healthy public lobbies use public;
+        published player rooms use public; newly admitted creator rooms and
+        unpublished player rooms use code-only; delegated rooms use code-only
+        or code-and-lobby according to their explicit policy.
     PublisherKind:
       type: string
       enum: [cascade, standalone_avalon]
     PublisherRegisterInput:
       type: object
       additionalProperties: false
-      required: [deployment_id, publisher_id, kind, public_lobby_id, host, port, protocol_revisions, build, mode]
+      required: [request_id, deployment_id, publisher_id, kind, public_lobby_id, host, port, protocol_revisions, build, mode]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         deployment_id: { type: string, minLength: 1, maxLength: 64 }
         publisher_id: { type: string, minLength: 1, maxLength: 64 }
         kind: { $ref: '#/components/schemas/PublisherKind' }
@@ -1514,8 +1588,9 @@ components:
     PublisherUpsertInput:
       type: object
       additionalProperties: false
-      required: [deployment_id, public_lobby_id, publisher_id, writer_epoch, revision, destination_id, generation, kind, state, capacity, occupancy, access, label, host, port, route_revision, evidence_age_ms, build, mode]
+      required: [request_id, deployment_id, public_lobby_id, publisher_id, writer_epoch, revision, destination_id, generation, kind, state, capacity, occupancy, access, label, host, port, route_revision, evidence_age_ms, build, mode]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         deployment_id: { type: string, minLength: 1, maxLength: 64 }
         public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
         publisher_id: { type: string, minLength: 1, maxLength: 64 }
@@ -1548,8 +1623,9 @@ components:
     PublisherWithdrawInput:
       type: object
       additionalProperties: false
-      required: [deployment_id, public_lobby_id, publisher_id, writer_epoch, destination_id, generation, expected_revision]
+      required: [request_id, deployment_id, public_lobby_id, publisher_id, writer_epoch, destination_id, generation, expected_revision]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         deployment_id: { type: string, minLength: 1, maxLength: 64 }
         public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
         publisher_id: { type: string, minLength: 1, maxLength: 64 }
@@ -1634,8 +1710,9 @@ components:
     SelectionBindInput:
       type: object
       additionalProperties: false
-      required: [selection, host, port, mode, correlation_id]
+      required: [request_id, selection, host, port, mode, correlation_id]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         selection: { $ref: '#/components/schemas/Opaque32' }
         host: { $ref: '#/components/schemas/LobbyHost' }
         port: { $ref: '#/components/schemas/Port' }
@@ -1656,20 +1733,27 @@ components:
     DestinationAttemptInput:
       type: object
       additionalProperties: false
-      required: [verification_version, attempt_id, challenge_digest, public_entry_id, host, port, build, mode]
+      required: [request_id, verification_version, attempt_id, challenge_digest, public_entry_id, host, port, build, mode]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         verification_version: { type: integer, const: 3 }
         attempt_id: { $ref: '#/components/schemas/Opaque32' }
         challenge_digest:
           $ref: '#/components/schemas/Opaque32'
           description: SHA-256 of the decoded 32 challenge bytes, canonical base64url without padding.
-        public_entry_id: { type: string, minLength: 1, maxLength: 64 }
+        public_entry_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Stable public lobby entry identifier of the configured publisher.
         host: { $ref: '#/components/schemas/LobbyHost' }
         port: { $ref: '#/components/schemas/Port' }
         build: { type: integer, const: 176 }
         mode: { type: string, enum: [enhanced] }
         selection: { $ref: '#/components/schemas/Opaque32' }
-        transfer_reference: { $ref: '#/components/schemas/Opaque32' }
+        transfer_reference:
+          $ref: '#/components/schemas/Opaque32'
+          description: Opaque reference for a transfer authorized by the entry.
         previous_attempt_id: { $ref: '#/components/schemas/Opaque32' }
       oneOf:
         - required: [selection]
@@ -1704,24 +1788,41 @@ components:
     DestinationJoinInput:
       type: object
       additionalProperties: false
-      required: [verification_version, launch_id, attempt_id, challenge, public_entry_id, host, port]
+      required: [request_id, verification_version, launch_id, attempt_id, challenge, public_entry_id, host, port]
       properties:
+        request_id: { $ref: '#/components/schemas/RequestID' }
         verification_version: { type: integer, const: 3 }
         launch_id: { $ref: '#/components/schemas/Opaque32' }
         attempt_id: { $ref: '#/components/schemas/Opaque32' }
         challenge: { $ref: '#/components/schemas/Opaque32' }
-        public_entry_id: { type: string, minLength: 1, maxLength: 64 }
+        public_entry_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Stable public lobby entry identifier of the configured publisher.
         host: { $ref: '#/components/schemas/LobbyHost' }
         port: { $ref: '#/components/schemas/Port' }
         selection: { $ref: '#/components/schemas/Opaque32' }
         transfer_reference: { $ref: '#/components/schemas/Opaque32' }
         previous_attempt_id: { $ref: '#/components/schemas/Opaque32' }
+      oneOf:
+        - required: [selection]
+        - required: [transfer_reference, previous_attempt_id]
       unevaluatedProperties: false
+    RequestID:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9._:-]+$'
+      description: |
+        Caller-supplied idempotency key for one write operation, scoped to the
+        authenticated principal. Reusing a key with a different payload returns
+        409 rw_attempt_conflict.
     Meta:
       type: object
       required: [request_id]
       properties:
-        request_id: { type: string, minLength: 1 }
+        request_id: { $ref: '#/components/schemas/RequestID' }
     Success:
       type: object
       additionalProperties: false

@@ -284,7 +284,7 @@ The following error codes are the stable registry for current Armorial business 
 | `rw_factor_unsupported` | Withdrawn standalone RW sign-in (403). After successful password verification, none of the required methods can be completed by this provider. Historical only. |
 | `rw_login_rate_limited` | Withdrawn standalone RW sign-in (429). An attempt or email resend limit applies. Historical only. |
 | `rw_request_invalid` | Gyllir, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
-| `rw_selection_invalid` | Gyllir or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
+| `rw_selection_invalid` | Gyllir or Arena RW (409): stale listing, expired snapshot, changed endpoint, disabled lobby, unknown/foreign/retired invitation code or unauthorized transfer. Refresh before a new attempt. |
 | `rw_profile_limit` | Gyllir (409): the account has reached the profile allocation limit. |
 | `rw_profile_rename_required` | Gyllir (409): the selected profile name would be rewritten by Rusted Warfare build 176. Rename the profile with the same ID before a new online grant. Historical profiles remain readable and editable. |
 | `rw_profile_deletion_pending` | Gyllir (409): a profile awaiting deletion must be restored before it can be edited. |
@@ -292,7 +292,7 @@ The following error codes are the stable registry for current Armorial business 
 | `rw_profile_unknown` | Gyllir (404): absent profile or a profile owned by another account. |
 | `rw_attempt_unknown` | Gyllir, Arena RW or Cascade RW (404): unknown attempt or one not owned by the caller. |
 | `rw_attempt_expired` | Gyllir, Arena RW or Cascade RW (410): the attempt deadline has passed; begin a new attempt. |
-| `rw_attempt_conflict` | Gyllir, Arena RW or Cascade RW (409): duplicate registration, consumed grant or incompatible transition. Never reuse a consumed grant. |
+| `rw_attempt_conflict` | Gyllir, Arena RW or Cascade RW (409): duplicate registration, consumed grant, incompatible transition or a reused write idempotency `request_id` with a different payload. Never reuse a consumed grant. |
 | `rw_identity_conflict` | Arena RW or Cascade RW (409): another account owns the RW identity; ownership is not disclosed. |
 | `rw_auth_refused` | Gyllir, Arena RW or Cascade RW (401/403): credential, audience, scope, deployment, launch, profile or human account check failed. |
 | `rw_dependency_unavailable` | Gyllir, Arena RW or Cascade RW (503): status or authorization could not be established. No stale or unauthenticated fallback. |
