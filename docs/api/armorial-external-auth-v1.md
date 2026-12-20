@@ -146,8 +146,9 @@ uses the same persistence rules as password login.
    token issuance. The external proof replaces primary credential entry.
    A provider's own MFA cannot satisfy Armorial's second factor. The
    password-specific pre-verification hooks are called only on password
-   flows. Post-verify policy for external login receives a Core-resolved
-   identity and factor context, with no password.
+   flows. External login inherits the `/oauth/login-ticket` rules for
+   `auth.post_verify`. The callback receives a Core-resolved identity and
+   factor context with no password.
 5. WebUI displays the original factor UI and applies the original success
    behavior. Core checks provider and link eligibility again before any
    external login ticket can issue site credentials.
