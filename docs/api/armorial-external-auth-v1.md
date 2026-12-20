@@ -104,6 +104,7 @@ reverse-proxy and application logging.
 | `GET /internal/oauth/external-auth/providers` | Level 2, `ops.external_auth.manage_providers` | Lists operator-controlled provider grants. |
 | `PUT /internal/oauth/external-auth/providers/{id}` | Level 2, `ops.external_auth.manage_providers` | Explicitly sets the provider's client ID, exact authorization URL, allowed entrypoints, and enable state. An existing provider ID cannot be assigned to a different client. |
 | `POST /internal/oauth/external-auth/providers/{id}/disable` | Level 2, `ops.external_auth.manage_providers` | Disables the provider and fences pending work. Idempotent. |
+| `DELETE /internal/oauth/external-auth/providers/{id}/links/{uuid}` | Level 2, `ops.external_auth.manage_providers` | Remove the association for this provider and Core UUID. Accepts an empty JSON object and returns `removed`. An actual removal records an audit row in the same transaction. |
 
 The provider returns the browser to the fixed WebUI
 `/external-auth/return#flow_id=…&receipt=…` only after Core accepts the
@@ -204,7 +205,9 @@ uses the same persistence rules as password login.
    returns a conflict. Do not expose the other account's identity.
 4. Return to the existing session. Link confirmation never changes
    credentials, enrolled factors, or account recovery. Individual
-   associations may be removed through an audited operator procedure.
+   associations may be removed through the provider grant administration
+   API. Removal affects the selected provider and account only. It does
+   not change local credentials or revoke an earlier session.
 
 ## Flow and persistence requirements
 
@@ -250,7 +253,9 @@ uses the same persistence rules as password login.
   checks per flow per minute. Apply the existing CAPTCHA and login-factor
   limits in addition. Provider assertions reserve at most one accepted
   result per flow. Apply a configurable per-service callback request limit
-  with a default of 120 requests per minute. Return HTTP 429 with the
+  with a default of 120 requests per minute. Positive per-service overrides
+  are read from `security.external_auth_assertions_per_minute`, keyed by
+  service client ID. Return HTTP 429 with the
   existing rate-limit envelope and `Retry-After`. Strictly bound proxy
   trust before deriving a client IP.
   Audit registration changes, accepted assertions, account creation,

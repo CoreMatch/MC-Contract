@@ -2616,6 +2616,50 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /internal/oauth/external-auth/providers/{id}/links/{uuid}:
+    delete:
+      summary: Remove an individual external identity association
+      description: >
+        Requires a resource-bound operator service token with
+        ops.external_auth.manage_providers. The operation is idempotent.
+        An actual removal records an audit row without the external subject.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - name: uuid
+          in: path
+          required: true
+          schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: The response indicates whether an association was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: {const: true}
+                  message: {type: string}
+                  data:
+                    type: object
+                    required: [removed]
+                    properties:
+                      removed: {type: boolean}
+                  meta:
+                    type: object
+                    properties:
+                      request_id: {type: string}
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+
 components:
   securitySchemes:
     superClient: { type: http, scheme: basic, description: Built-in Super Client only }
