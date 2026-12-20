@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.7.1
+  version: 0.8.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -40,6 +40,9 @@ info:
     and persisted by the publisher: a public lobby keeps its destination_id
     across restarts and each room generation uses a new independent ID. Register
     does not return destination_id.
+    Version 0.8.0 implements the publisher directory, selection and v3
+    destination operations in Gyllir and removes their x-planned markers. Core
+    registers the rw_selection_bind service scope alongside the reused scopes.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -813,7 +816,6 @@ paths:
         '200': { $ref: '#/components/responses/Acknowledged' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/publishers/register:
-    x-planned: true
     post:
       operationId: registerRWPublisher
       summary: Register or resume a publisher with its stable lobby reservation
@@ -849,7 +851,6 @@ paths:
                       data: { $ref: '#/components/schemas/PublisherRegisterResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/publishers/upsert:
-    x-planned: true
     post:
       operationId: upsertRWPublisherDestination
       summary: Upsert or renew a live destination and its route evidence
@@ -887,7 +888,6 @@ paths:
                       data: { $ref: '#/components/schemas/PublisherUpsertResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/publishers/withdraw:
-    x-planned: true
     post:
       operationId: withdrawRWPublisherDestination
       summary: Withdraw or reconcile a destination generation
@@ -919,7 +919,6 @@ paths:
                       data: { $ref: '#/components/schemas/PublisherWithdrawResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/directory/browse:
-    x-planned: true
     get:
       operationId: browseRWDirectory
       summary: Browse the bounded public internet directory
@@ -962,7 +961,6 @@ paths:
                       data: { $ref: '#/components/schemas/DirectoryBrowseResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/directory/select:
-    x-planned: true
     post:
       operationId: selectRWDirectoryRow
       summary: Revalidate a public row into a single-use destination selection
@@ -991,7 +989,6 @@ paths:
                       data: { $ref: '#/components/schemas/DirectorySelectResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/invitations/resolve:
-    x-planned: true
     post:
       operationId: resolveRWPublicInvitation
       summary: Resolve an invitation code for a player or scoped publisher entry
@@ -1022,7 +1019,6 @@ paths:
                       data: { $ref: '#/components/schemas/DirectorySelectResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/selections/bind:
-    x-planned: true
     post:
       operationId: bindRWSelection
       summary: Atomically claim a selection for one designated entry connection
@@ -1054,7 +1050,6 @@ paths:
                       data: { $ref: '#/components/schemas/SelectionBindResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/destinations/register:
-    x-planned: true
     post:
       operationId: registerRWDestinationAttempt
       summary: Register a v3 exact-destination Enhanced socket attempt
@@ -1094,7 +1089,6 @@ paths:
                           expires_at: { type: string, format: date-time }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/destinations/consume:
-    x-planned: true
     post:
       operationId: consumeRWDestinationApproval
       summary: Consume one v3 destination approval as the originating verifier
@@ -1134,7 +1128,6 @@ paths:
                       data: { type: object, maxProperties: 0 }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/destinations/join:
-    x-planned: true
     post:
       operationId: approveRWDestinationJoin
       summary: Approve a v3 destination challenge with the launch credential
@@ -1359,6 +1352,11 @@ components:
     RoomInvitationDestination:
       type: string
       pattern: '^[A-Z2-7]{26}$'
+      description: |
+        Publisher-generated opaque destination identity. A stable public lobby
+        keeps the same destination_id across restarts and downstream lobby
+        replacements; each room generation uses a new independent ID. Publisher
+        registration does not return destination_id.
     RoomInvitationAssignment:
       type: object
       additionalProperties: false
@@ -1571,7 +1569,13 @@ components:
         public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
         host: { $ref: '#/components/schemas/LobbyHost' }
         port: { $ref: '#/components/schemas/Port' }
-        protocol_revisions: { type: array, items: { type: integer, minimum: 1 }, minItems: 1, uniqueItems: true, maxItems: 8 }
+        protocol_revisions:
+          type: array
+          items: { type: integer, enum: [2, 3] }
+          minItems: 1
+          uniqueItems: true
+          maxItems: 8
+          description: Supported socket transport revisions. A normal publisher must advertise revision 2.
         build: { type: integer, const: 176 }
         mode: { type: string, enum: [normal, enhanced] }
     PublisherRegisterResult:
