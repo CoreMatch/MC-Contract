@@ -1,10 +1,12 @@
 openapi: 3.1.0
 info:
   title: Armorial Business API
-  version: 1.5.0
+  version: 1.6.0
   description: >
     Unified specification for Armorial business interfaces. Yggdrasil compatible
     interfaces are outside the scope of this file.
+
+    1.6.0 adds external microservice sign-in and registration for Armorial WebUI.
 
     1.4.0 adds database-backed service-client issuance, explicit scope changes
     and independently revocable credentials. Core configuration retains only
@@ -1905,6 +1907,715 @@ paths:
         '200':
           description: Success; `data` contains `service` and accepted rule `count`
         '400': { $ref: '#/components/responses/Error' }
+  /external-auth/providers:
+    get:
+      summary: List available external authentication providers
+      description: >
+        Authorization is required as follows. Public.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      providers:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ExternalAuthProviderDisplay'
+                    required:
+                    - providers
+                    additionalProperties: false
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows:
+    post:
+      summary: Start external authentication
+      description: >
+        Authorization is required as follows. Public.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider_id:
+                  type: string
+                entrypoint:
+                  type: string
+                  enum:
+                  - login
+                  - register
+              required:
+              - provider_id
+              - entrypoint
+              additionalProperties: false
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    $ref: '#/components/schemas/ExternalAuthStart'
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows/{id}/resume:
+    post:
+      summary: Resume external authentication after provider return
+      description: >
+        Authorization is required as follows. Public plus browser proof and provider receipt.
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                browser_proof:
+                  type: string
+                receipt:
+                  type: string
+              required:
+              - browser_proof
+              - receipt
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    oneOf:
+                    - $ref: '#/components/schemas/ExternalAuthSignedIn'
+                    - $ref: '#/components/schemas/ExternalAuthFactorRequired'
+                    - $ref: '#/components/schemas/ExternalAuthRegistrationRequired'
+                    - type: object
+                      properties:
+                        outcome:
+                          type: string
+                          enum:
+                          - canceled
+                      required:
+                      - outcome
+                      additionalProperties: false
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows/{id}/register:
+    post:
+      summary: Create a Core account linked to a verified external subject
+      description: >
+        Authorization is required as follows. Public plus browser proof.
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                browser_proof:
+                  type: string
+                username:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                captcha_token:
+                  type: string
+                captcha_code:
+                  type: string
+              required:
+              - browser_proof
+              - username
+              - email
+              - password
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    oneOf:
+                    - $ref: '#/components/schemas/ExternalAuthSignedIn'
+                    - $ref: '#/components/schemas/ExternalAuthFactorRequired'
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows/{id}/link/prepare:
+    post:
+      summary: Prepare explicit external account link confirmation
+      description: >
+        Authorization is required as follows. Recent site user session plus browser proof.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                browser_proof:
+                  type: string
+              required:
+              - browser_proof
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      confirmation_id:
+                        type: string
+                      account:
+                        type: string
+                    required:
+                    - confirmation_id
+                    - account
+                    additionalProperties: false
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows/{id}/link:
+    post:
+      summary: Confirm an external identity link to the active Core account
+      description: >
+        Authorization is required as follows. Same recent site user session plus browser proof.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                browser_proof:
+                  type: string
+                confirmation_id:
+                  type: string
+                confirmed:
+                  const: true
+              required:
+              - browser_proof
+              - confirmation_id
+              - confirmed
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      outcome:
+                        type: string
+                        enum:
+                        - linked
+                    required:
+                    - outcome
+                    additionalProperties: false
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /external-auth/flows/{id}/cancel:
+    post:
+      summary: Cancel an external authentication flow
+      description: >
+        Authorization is required as follows. Public plus browser proof.
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                browser_proof:
+                  type: string
+              required:
+              - browser_proof
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      outcome:
+                        type: string
+                        enum:
+                        - canceled
+                    required:
+                    - outcome
+                    additionalProperties: false
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /services/external-auth/providers/{id}:
+    put:
+      summary: Register or renew external provider metadata
+      description: >
+        Authorization is required as follows. Resource-bound external_auth.register service token.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                labels:
+                  type: object
+                  additionalProperties:
+                    type: string
+                icon:
+                  type: string
+                  enum:
+                  - generic
+                sort_order:
+                  type: integer
+                  format: int32
+                actions:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                    - login
+                    - register
+                authorization_url:
+                  type: string
+                  format: uri
+              required:
+              - id
+              - labels
+              - icon
+              - sort_order
+              - actions
+              - authorization_url
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    $ref: '#/components/schemas/ExternalAuthProviderDisplay'
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /services/external-auth/flows/{id}/assertion:
+    post:
+      summary: Submit a verified or canceled external authentication result
+      description: >
+        Authorization is required as follows. Resource-bound external_auth.assert service token.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                challenge:
+                  type: string
+                result:
+                  type: string
+                  enum:
+                  - verified
+                  - canceled
+                receipt_sha256:
+                  type: string
+                  description: Unpadded base64url encoding of the raw SHA-256 digest of the receipt string.
+                subject:
+                  type: string
+              required:
+              - challenge
+              - result
+              - receipt_sha256
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /services/external-auth/providers/{id}/revoke-sessions:
+    post:
+      summary: Revoke external-origin sessions for a disabled provider
+      description: >
+        Authorization is required as follows. Resource-bound ops.external_auth.revoke_sessions operator service token.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                incident_ref:
+                  type: string
+              required:
+              - incident_ref
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      generation:
+                        type: integer
+                        minimum: 1
+                    required:
+                    - generation
+                    additionalProperties: false
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /internal/oauth/external-auth/providers:
+    get:
+      summary: List operator-controlled external provider grants
+      description: >
+        Authorization is required as follows. Resource-bound ops.external_auth.manage_providers operator service token.
+      security: [{BearerAuth: []}]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    type: object
+                    properties:
+                      providers:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ExternalAuthGrant'
+                    required:
+                    - providers
+                    additionalProperties: false
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /internal/oauth/external-auth/providers/{id}:
+    put:
+      summary: Create or update an operator-controlled provider grant
+      description: >
+        Authorization is required as follows. Resource-bound ops.external_auth.manage_providers operator service token.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalAuthGrant'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                - data
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+                  data:
+                    $ref: '#/components/schemas/ExternalAuthGrant'
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+  /internal/oauth/external-auth/providers/{id}/disable:
+    post:
+      summary: Disable an external provider and invalidate its pending flows
+      description: >
+        Authorization is required as follows. Resource-bound ops.external_auth.manage_providers operator service token.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+              required: []
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - meta
+                properties:
+                  success:
+                    const: true
+                  message:
+                    type: string
+                  meta:
+                    type: object
+                    properties:
+                      request_id:
+                        type: string
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     superClient: { type: http, scheme: basic, description: Built-in Super Client only }
@@ -1943,6 +2654,162 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    ExternalAuthProviderDisplay:
+      type: object
+      properties:
+        id:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        icon:
+          type: string
+          enum:
+          - generic
+        sort_order:
+          type: integer
+          format: int32
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+            - login
+            - register
+      required:
+      - id
+      - labels
+      - icon
+      - sort_order
+      - actions
+      additionalProperties: false
+    ExternalAuthGrant:
+      type: object
+      properties:
+        id:
+          type: string
+        client_id:
+          type: string
+        authorization_url:
+          type: string
+          format: uri
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+            - login
+            - register
+        enabled:
+          type: boolean
+      required:
+      - id
+      - client_id
+      - authorization_url
+      - actions
+      - enabled
+      additionalProperties: false
+    ExternalAuthStart:
+      type: object
+      properties:
+        flow_id:
+          type: string
+        browser_proof:
+          type: string
+        authorization_url:
+          type: string
+          format: uri
+        expires_in:
+          type: integer
+      required:
+      - flow_id
+      - browser_proof
+      - authorization_url
+      - expires_in
+      additionalProperties: false
+    ExternalAuthSignedIn:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - signed_in
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+        expires_in:
+          type: integer
+        scope:
+          type: string
+      required:
+      - outcome
+      - access_token
+      - refresh_token
+      - token_type
+      - expires_in
+      - scope
+      additionalProperties: false
+    ExternalAuthFactorRequired:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - factor_required
+        login_ticket:
+          type: string
+        second_factors:
+          type: array
+          items:
+            type: string
+            enum:
+            - totp
+            - webauthn
+            - email
+            - recovery_key
+        expires_in:
+          type: integer
+        totp_required:
+          type: boolean
+        webauthn_required:
+          type: boolean
+        email_required:
+          type: boolean
+        recovery_key_required:
+          type: boolean
+      required:
+      - outcome
+      - login_ticket
+      - second_factors
+      - expires_in
+      - totp_required
+      - webauthn_required
+      - email_required
+      - recovery_key_required
+      additionalProperties: false
+    ExternalAuthRegistrationRequired:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - registration_required
+        provider_id:
+          type: string
+        can_link_existing_account:
+          type: boolean
+        expires_in:
+          type: integer
+      required:
+      - outcome
+      - provider_id
+      - can_link_existing_account
+      - expires_in
+      additionalProperties: false
     OAuthTokenRequest:
       type: object
       required: [grant_type]

@@ -140,7 +140,14 @@ The following error codes are the stable registry for current Armorial business 
 | `oauth_token_expired` | OAuth2 access token expired. Returned by MatchCoreArena's auth middleware (`401`); in the Armorial core expired tokens surface as `oauth_invalid_grant`. |
 | `oauth_refresh_failed` | OAuth2 refresh token is invalid, expired, or revoked. Returned by MatchCoreArena `POST /api/auth/refresh`; in the Armorial core refresh failures surface as `oauth_invalid_grant`. |
 | `oauth_revoke_failed` | OAuth2 token revocation request failed. Returned by MatchCoreArena `POST /api/auth/logout`. Defined in the Armorial core registry only; no core endpoint returns it. |
-| `oauth_rate_limited` | Too many auth requests; retry later (MatchCoreArena login-ticket flow). |
+| `oauth_rate_limited` | Too many authentication requests. Used by MatchCoreArena login-ticket and Armorial external authentication flows. |
+| `external_provider_unavailable` | External identity provider is disabled, unavailable, or no longer eligible for this flow |
+| `external_flow_invalid` | External authentication flow or browser/provider proof is invalid |
+| `external_flow_expired` | Valid external authentication flow proof arrived after its deadline |
+| `external_assertion_conflict` | External result or requested transition is incompatible with the flow state |
+| `external_identity_conflict` | External identity cannot be associated with or used for the selected Core account |
+| `external_reauthentication_required` | A recent, independent Armorial site sign-in is required to confirm linking |
+| `external_provider_forbidden` | External provider or operator credential has insufficient authorization for this operation |
 | `oauth_hrpauth_down` | HRPAuth upstream unavailable during an auth flow or a service-to-service call (MatchCoreArena; since 2026-11-05 also the settlement identity-resolution failure: service credentials unavailable or HRPAuth outage, HTTP 502). The code string was misspelled `oauth_hrpaauth_down` until the spelling fix; no external consumer ever used the old form. |
 | `mca_invalid_request` | MatchCoreArena: general parameter error |
 | `mca_user_not_found` | MatchCoreArena: user does not exist. Since 2026-11-05 also returned (HTTP 404) when a match-report participant's UUID is unknown to HRPAuth (`GET /services/users/{uuid}` answered 404). |
