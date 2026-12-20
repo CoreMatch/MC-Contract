@@ -1,8 +1,10 @@
 # Standalone RW sign-in v1
 
+**Withdrawn · 2026-12-20.** This specification is withdrawn. SamuelClient v0.4.0 is the released desktop launcher and signs in through Armorial Core (`samuel-desktop` OAuth) plus scoped `rw.profiles`/`rw.launch` grants. The standalone RW Launcher is retired and no standalone RW account login ships. The `/v1/account/*` operations in the [Gyllir OpenAPI](../../api/openapi/armorial-rw-business.yaml) are withdrawn in contract 0.6.0. The text below is retained as a historical record; the optional Gyllir `standalone_login` implementation is scheduled for removal.
+
 **Planned · 2026-12-17.** The Linux RW Launcher uses one trusted Gyllir HTTPS API root for authentication and online launch. RW handles Core login, second factors and user token disposal. The launcher can switch between the owner's RW profiles without repeating sign-in. Arena retains its existing integration.
 
-The [RW OpenAPI 0.4.0](../../api/openapi/armorial-rw-business.yaml) defines requests, responses and authentication. All eleven account operations are marked `x-planned`. See the [error registry](../../api/error-codes.md), [Core OpenAPI](../../api/openapi/hrpauth-business.yaml) and [parent specification](Specification-Draft.md). RW-Launcher at `a079eaa` still contacts Core directly. This document specifies the migration and makes no claim of runtime support.
+The [RW OpenAPI 0.6.0](../../api/openapi/armorial-rw-business.yaml) defines requests, responses and authentication. The eleven account operations are withdrawn and marked `x-withdrawn` and `deprecated`. See the [error registry](../../api/error-codes.md), [Core OpenAPI](../../api/openapi/hrpauth-business.yaml) and [parent specification](Specification-Draft.md). RW-Launcher at `a079eaa` still contacts Core directly. This document specifies the migration and makes no claim of runtime support.
 
 The [online profile startup specification](Online-Lobbies-and-Invitations.md#online-profile-startup) defines name eligibility and migration for both providers. Keep historical names readable and offer rename before a new launch.
 

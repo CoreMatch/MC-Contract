@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -11,12 +11,12 @@ info:
     Bind derived game sessions to the verified family and check its activity.
     Require exactly one bearer of the declared kind. Every response carries
     Cache-Control no-store. Never redirect credentials or log tokens or challenges.
-    Standalone account operations are gated by
-    standalone_login_v1. Only beginRWAccountLogin accepts a password.
-    No operation accepts a Core refresh token, login ticket or service
-    identity as a user credential. Keep CoreUser, RWAccount and RWPlayer
-    validation separate. A failed check never falls through to another scheme.
-    Version 0.5.0 adds an owner-only managed profile list and reversible deletion.
+    The standalone RW account operations under /v1/account are withdrawn as of
+    0.6.0 (2026-12-20) and must not be used. No operation accepts a Core refresh
+    token, login ticket or service identity as a user credential. Keep CoreUser
+    and RWPlayer validation separate. A failed check never falls through to
+    another scheme.
+    Version 0.6.0 withdraws the standalone account operations.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -26,8 +26,9 @@ paths:
       summary: Read public capabilities of the configured HTTPS root
       description: |
         Level 0. The issuer is an opaque identifier. Clients use their
-        independently configured root. Advertise standalone_login_v1 only
-        when the account operations are supported across replicas.
+        independently configured root. standalone_login_v1 is withdrawn as of
+        0.6.0; clients must not rely on it or call the withdrawn account
+        operations.
       responses:
         '200':
           description: Public metadata.
@@ -283,10 +284,13 @@ paths:
                       data: { type: object, maxProperties: 0 }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/login:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: beginRWAccountLogin
-      summary: Sign in through the trusted RW satellite
+      summary: Withdrawn standalone sign-in (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 0. Reject Authorization. Require standalone_login_v1 in metadata.
         Accept email and password only here. Use Core's first-party login and
         factor policy. Return either an RW challenge or a new RW account session.
@@ -314,10 +318,13 @@ paths:
         '429': { $ref: '#/components/responses/LoginThrottled' }
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account/login/email:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: sendRWAccountEmailCode
-      summary: Request a code for an offered email factor
+      summary: Withdrawn standalone sign-in email code (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 0 with a live RW challenge and matching account client secret.
         Reject Authorization and arbitrary recipient addresses. Require email
         in the stored offer. Sending a code never extends the challenge.
@@ -334,10 +341,13 @@ paths:
         '429': { $ref: '#/components/responses/LoginThrottled' }
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account/login/verify:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: completeRWAccountLogin
-      summary: Complete one offered second factor
+      summary: Withdrawn standalone sign-in factor (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 0 with a live RW challenge and matching account client secret.
         Reject Authorization. Serialize attempts across replicas. Consume the
         challenge on success or ambiguous upstream completion. Only a confirmed
@@ -353,10 +363,13 @@ paths:
         '429': { $ref: '#/components/responses/LoginThrottled' }
         default: { $ref: '#/components/responses/LoginFailure' }
   /v1/account:
+    x-withdrawn: true
     get:
+      deprecated: true
       operationId: readRWAccountSession
-      summary: Check the current login and restore the account display
+      summary: Withdrawn standalone account session (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account. Recheck the live session and Core eligibility.
         Return no secrets. Neither validation nor profile activity extends expiry.
       security: [{ RWAccount: [] }]
@@ -374,10 +387,13 @@ paths:
                         unevaluatedProperties: false
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/refresh:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: rotateRWAccountSession
-      summary: Rotate an unexpired RW account bearer
+      summary: Withdrawn standalone account rotation (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account plus its account_client_token. Recheck eligibility.
         One atomic winner per generation. Keep account_id and session_id, issue
         a different bearer and restart the configured lifetime (default 15 days).
@@ -392,10 +408,13 @@ paths:
         '200': { $ref: '#/components/responses/AccountIssued' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/logout:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: logoutRWAccountSession
-      summary: Revoke this RW account session and all its descendants
+      summary: Withdrawn standalone account logout (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account plus its account_client_token. Accept the current
         generation or its immediate predecessor for revocation only. Check the
         issuer, session ID and client secret. Serialize with issuance and rotation.
@@ -413,18 +432,21 @@ paths:
         '200': { $ref: '#/components/responses/Acknowledged' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/profiles:
+    x-withdrawn: true
     get:
+      deprecated: true
       operationId: listRWAccountProfiles
-      summary: List active profiles for a standalone account session
-      description: Level 1 RW account. Same owner and default rules as listOwnRWProfiles. An empty list is valid.
+      summary: Withdrawn standalone profile list (historical)
+      description: Withdrawn in 0.6.0 (2026-12-20); historical record only. Level 1 RW account. Same owner and default rules as listOwnRWProfiles. An empty list is valid.
       security: [{ RWAccount: [] }]
       responses:
         '200': { $ref: '#/components/responses/ProfileList' }
         default: { $ref: '#/components/responses/Failure' }
     post:
+      deprecated: true
       operationId: createRWAccountProfile
-      summary: Create a profile under the verified session owner
-      description: Level 1 RW account. Same first-profile default and 32-profile limit as createRWProfile.
+      summary: Withdrawn standalone profile creation (historical)
+      description: Withdrawn in 0.6.0 (2026-12-20); historical record only. Level 1 RW account. Same first-profile default and 32-profile limit as createRWProfile.
       security: [{ RWAccount: [] }]
       requestBody:
         required: true
@@ -435,10 +457,13 @@ paths:
         '200': { $ref: '#/components/responses/ManagedProfile' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/profiles/{profile_id}:
+    x-withdrawn: true
     patch:
+      deprecated: true
       operationId: updateRWAccountProfile
-      summary: Manage one profile under the verified session owner
+      summary: Withdrawn standalone profile management (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account. Apply updateRWProfile semantics. Disabling a
         profile affects that profile across providers and sessions.
       security: [{ RWAccount: [] }]
@@ -456,10 +481,13 @@ paths:
         '200': { $ref: '#/components/responses/ManagedProfile' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/exchange:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: exchangeRWAccountForPlayer
-      summary: Issue a profile login bound to this RW account session
+      summary: Withdrawn standalone profile exchange (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account. Check session, active owner, issuer, profile
         ownership and build. Create one independent family with a fresh
         client_token distinct from account_client_token. Freeze its deadline
@@ -475,10 +503,13 @@ paths:
         '200': { $ref: '#/components/responses/Issued' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/account/revoke:
+    x-withdrawn: true
     post:
+      deprecated: true
       operationId: revokeRWAccountChild
-      summary: Cancel one descendant launch or profile login
+      summary: Withdrawn standalone child revocation (historical)
       description: |
+        Withdrawn in 0.6.0 (2026-12-20); historical record only, do not use.
         Level 1 RW account. Scope resolution to this session. A token_id
         revokes the entire descendant family. A launch_id revokes only that
         launch. Cancel affected pending approvals. A missing, foreign or
@@ -749,7 +780,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: rwa1
-      description: Standalone RW account session. Excluded from profile bearer, Core user and service operations.
+      description: Withdrawn standalone RW account session (historical only). Excluded from profile bearer, Core user and service operations.
     CoreUser:
       type: http
       scheme: bearer
