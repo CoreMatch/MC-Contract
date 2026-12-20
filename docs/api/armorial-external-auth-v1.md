@@ -134,7 +134,11 @@ uses the same persistence rules as password login.
    verifies the identity and completes the backchannel assertion. The
    provider return route resumes the flow.
 3. Core resolves the pair (provider ID, subject), loads the current account,
-   and rejects deleted or otherwise ineligible accounts. Both entrypoints
+   and rejects soft-deleted or otherwise ineligible accounts. External login does
+   not restore a soft-deleted account. Permanent Core account deletion removes
+   the association. The former external subject may then start a new, full
+   registration, with the same validation and no recovery of the previous
+   account. Both entrypoints
    continue to site login for an eligible linked account.
 4. Run the same Core continuation as password login after successful
    credential verification, including applicable post-verify policy,
