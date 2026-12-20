@@ -1,8 +1,10 @@
 # Armorial external authentication v1
 
-**Status**: proposed implementation contract, 2026-12-20. The routes and
-codes below are reserved by this proposal. Register them in the Armorial
-OpenAPI and shared error registry when implementing them.
+**Status**: implemented and deployed on 2026-12-20. The
+[Armorial Business OpenAPI](openapi/hrpauth-business.yaml) defines the HTTP
+wire contract. The [shared error registry](error-codes.md) defines the
+stable error codes. The acceptance record below distinguishes production
+checks from isolated checks.
 
 ## Scope
 
@@ -81,7 +83,7 @@ See [OAuth 2.0 Security BCP](https://www.rfc-editor.org/rfc/rfc9700.html)
 for the redirect and transaction-binding principles used here. This
 microservice protocol does not expose an OAuth authorization server.
 
-## Draft operations
+## Operations
 
 Core JSON operations use the shared `success`, `message`, `data`,
 `code`, and `meta.request_id` envelope. All write operations require JSON.
@@ -295,7 +297,7 @@ before enabling it for a provider-authenticated session.
 ## Outcomes and acceptance
 
 Use existing errors for invalid input, CAPTCHA, username/email conflicts,
-and invalid local sessions. Proposed external-specific errors are
+and invalid local sessions. External-specific errors are
 `external_provider_unavailable` (503), `external_flow_invalid` (400,
 including bad or missing proof), `external_flow_expired` (410 for a
 caller with valid proof), `external_assertion_conflict` (409),
@@ -325,3 +327,36 @@ isolated browser session, verify the matrix, and remove the temporary
 grant, account associations and test sessions. The core feature and
 discovery operate by default. Only enrolled services with enabled grants
 and live presence appear. A public demo service is not required.
+
+### Release verification on 2026-12-20
+
+- Core production build `ci-33611cf4993f-22d566473218` was applied in
+  Grail delivery `ci-bf01e8fab5d6ead4e3f2fe03103500de34bb2bc5`.
+  The running binary matched the signed artifact. Core health and the
+  existing OAuth smoke check passed. WebUI build
+  `20261220-105355-9ea1d1d1` used template revision `93ba499`.
+- Production Chromium verified registration from Login with the existing
+  CAPTCHA, linked sign-in from Register, local registration, email
+  collision followed by ordinary sign-in and explicit link, repeat
+  external sign-in, provider cancellation, and rejection in a browser
+  without the initiating proof. A dedicated account required a Passkey
+  second factor after provider verification. The challenge resumed after
+  reload and issued a session only after verification.
+- Production Core verified disable, no resurrection of pending work on
+  re-enable, and incident revocation of already rotated external access
+  and refresh tokens. Ordinary local access and refresh remained valid.
+  It also verified precise, idempotent operator unlink with a durable
+  audit row. The supported operator ingress was the local Core
+  operations endpoint.
+- Isolated MySQL and Redis verified competing registrations, expiry,
+  provider lease outage,
+  unlink auditing, email delivery through a local SMTP sink, and
+  recovery-key completion. Automated Go and WebUI suites and the
+  route and field drift checks passed. Local regressions cover exact
+  callback retry and conflicting callback results. A local regression
+  also verifies that an inherited post-verify rule can deny external login and
+  receives no password fields. TOTP was not exercised in this run.
+- The temporary reference ingress, process, credentials, test accounts,
+  associations, pending flows and sessions were removed or retired.
+  Ordinary audit records and the disabled reference provider record
+  remain. Anonymous discovery returned an empty list after cleanup.
