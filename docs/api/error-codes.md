@@ -286,6 +286,7 @@ The following error codes are the stable registry for current Armorial business 
 | `rw_request_invalid` | Gyllir, Arena RW or Cascade RW (400): invalid, oversized or unsupported request body. |
 | `rw_selection_invalid` | Gyllir or Arena RW (409): stale listing, changed endpoint, disabled lobby or unauthorized transfer. Refresh before a new attempt. |
 | `rw_profile_limit` | Gyllir (409): the account has reached the profile allocation limit. |
+| `rw_profile_rename_required` | Gyllir (409): the selected profile name would be rewritten by Rusted Warfare build 176. Rename the profile with the same ID before a new online grant. Historical profiles remain readable and editable. |
 | `rw_profile_deletion_pending` | Gyllir (409): a profile awaiting deletion must be restored before it can be edited. |
 | `rw_profile_deletion_expired` | Gyllir (409): the profile recovery period has elapsed. |
 | `rw_profile_unknown` | Gyllir (404): absent profile or a profile owned by another account. |

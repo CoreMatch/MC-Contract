@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -17,6 +17,14 @@ info:
     and RWPlayer validation separate. A failed check never falls through to
     another scheme.
     Version 0.6.0 withdraws the standalone account operations.
+    Version 0.7.0 adds lossless online profile names: writes and new grants
+    require 2 through 20 UTF-16 code units after the build 176 multiplayer
+    input transformation and registration sanitizer leave the name unchanged.
+    Historical names remain readable in the owner's profile lists and editable
+    through PATCH; a profile with an incompatible name returns
+    rw_profile_rename_required on new grants until it is renamed with the same
+    ID. It also registers the next publisher directory, selection and v3
+    Enhanced destination operations ahead of their implementation.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -531,7 +539,11 @@ paths:
         Level 1 Armorial user. Resolve the human owner with Core.
         By default, only active profiles are listed and a nonempty list has exactly
         one default. The managed view also includes disabled profiles and profiles
-        awaiting permanent deletion. Empty results create nothing.
+        awaiting permanent deletion. Empty results create nothing. Every listed
+        profile carries eligible, true only when its stored name satisfies the
+        0.7.0 write rules. Incompatible historical profiles stay visible and
+        editable with name_issue naming the reason; they cannot obtain a new
+        online grant until renamed with the same ID.
       parameters:
         - in: query
           name: view
@@ -551,7 +563,7 @@ paths:
     post:
       operationId: createRWProfile
       summary: Create a new independent profile for the caller
-      description: Level 1 Armorial user. The first active profile becomes the default. An account can hold up to 32 profiles.
+      description: Level 1 Armorial user. The first active profile becomes the default. An account can hold up to 32 profiles. The name must satisfy ProfileName; never trim, replace, truncate or transliterate silently.
       security: [{ CoreUser: [] }]
       requestBody:
         required: true
@@ -572,7 +584,8 @@ paths:
         must be active. If it is disabled, choose another active profile as the
         default if one exists. Foreign profiles are treated as absent. A profile
         awaiting deletion returns 409 rw_profile_deletion_pending and must use
-        the restore operation.
+        the restore operation. A rename keeps the UUID, ownership, default
+        selection and history, and must satisfy ProfileName.
       security: [{ CoreUser: [] }]
       parameters:
         - name: profile_id
@@ -635,7 +648,8 @@ paths:
         Derive the owner from the verified subject. Never select a different
         profile on error. Reject an RW bearer here. Each success creates an
         independent token family bound to the supplied client token. A lost response cannot be replayed
-        to retrieve the original secret.
+        to retrieve the original secret. An active profile whose stored name
+        fails the 0.7.0 rules returns 409 rw_profile_rename_required.
       security: [{ CoreUser: [] }]
       requestBody:
         required: true
@@ -678,6 +692,8 @@ paths:
         starting the process. Allocate a new launch_id pinned to this token
         generation and game build. The launch cannot outlive the bearer.
         Neither this operation nor validation extends the bearer lifetime.
+        A profile whose stored name fails the 0.7.0 rules returns 409
+        rw_profile_rename_required.
       security: [{ RWPlayer: [] }]
       requestBody:
         required: true
@@ -695,6 +711,8 @@ paths:
         Level 1 delegated RW player. Check issuer, build, launch, profile,
         current ownership, active account, expiry and revocation. Idempotent.
         Validation neither consumes nor extends the token and grants no admission.
+        A selected profile whose stored name fails the 0.7.0 rules returns 409
+        rw_profile_rename_required so the agent stops before game main.
       security: [{ RWPlayer: [] }]
       requestBody:
         required: true
@@ -771,6 +789,306 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/RevokeInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Acknowledged' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/publishers/register:
+    x-planned: true
+    post:
+      operationId: registerRWPublisher
+      summary: Register or resume a publisher with its stable lobby reservation
+      description: |
+        Level 2 publisher service scoped to the configured issuer, deployment,
+        publisher kind, permitted stable lobby IDs and allowed public endpoints.
+        Register or resume establishes the writer epoch, durable lobby code
+        reservation, freshness deadline and renewal interval. A new writer
+        obtains a higher epoch through an authenticated takeover; the previous
+        writer is fenced. Never accept a preferred code, unrecognized endpoint,
+        downstream port, loopback address, service URL or reservation handle.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublisherRegisterInput' }
+      responses:
+        '200':
+          description: Current writer epoch, reservation and renewal timing.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/PublisherRegisterResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/publishers/upsert:
+    x-planned: true
+    post:
+      operationId: upsertRWPublisherDestination
+      summary: Upsert or renew a live destination and its route evidence
+      description: |
+        Level 2 publisher service bound to the same deployment, lobby and
+        endpoint grant. Submit the writer epoch, monotonic revision,
+        destination and generation identity, live state, capacity, occupancy,
+        access policy, localized label, route revision and evidence age.
+        Equal revision and identical content return the original result;
+        changed content at the same revision is rejected. Accepted revisions
+        are monotonic within an epoch. A private active assignment is returned
+        only to its owning publisher. Lobby fullness and child-room eligibility
+        are evaluated separately.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublisherUpsertInput' }
+      responses:
+        '200':
+          description: Accepted revision, freshness deadline and owner-only assignment.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/PublisherUpsertResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/publishers/withdraw:
+    x-planned: true
+    post:
+      operationId: withdrawRWPublisherDestination
+      summary: Withdraw or reconcile a destination generation
+      description: |
+        Level 2 owner with writer epoch, destination identity, generation and
+        expected revision. Returns the terminal or suspended state, the
+        authoritative accepted revision and outstanding owned records for
+        recovery. Withdrawal leaves a tombstone so delayed heartbeats cannot
+        resurrect a closed generation. A lost or uncertain response is
+        reconciled by the same request and generation.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublisherWithdrawInput' }
+      responses:
+        '200':
+          description: Authoritative withdrawal state and recovery inventory.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/PublisherWithdrawResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/directory/browse:
+    x-planned: true
+    get:
+      operationId: browseRWDirectory
+      summary: Browse the bounded public internet directory
+      description: |
+        Level 0. Query the requested game build, supported capabilities and an
+        optional opaque cursor. Return issuer, observation time, expiry,
+        snapshot ID, eligible rows and next cursor. Pages hold at most 64 rows
+        and 64 KiB with stable ordering and a unique destination tie-breaker.
+        Cursors bind issuer, snapshot, filters and expiry. Exclude private
+        player rooms, player data, internal IDs and private routes. Never
+        expose a code in anonymous rows. The v1 lobby-only projection stays
+        available to existing readers with its original shape.
+      security: []
+      parameters:
+        - in: query
+          name: build
+          required: true
+          schema: { type: integer, const: 176 }
+        - in: query
+          name: capabilities
+          schema: { type: string, description: Comma-separated opaque capability tokens. }
+        - in: query
+          name: cursor
+          schema: { $ref: '#/components/schemas/Cursor' }
+      responses:
+        '200':
+          description: Fresh bounded directory page.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DirectoryBrowseResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/directory/select:
+    x-planned: true
+    post:
+      operationId: selectRWDirectoryRow
+      summary: Revalidate a public row into a single-use destination selection
+      description: |
+        Level 0. Bind the request to the snapshot, row ID, observed generation,
+        mode, endpoint and build. A fresh matching destination returns a
+        short-lived single-use selection with at least 128 bits of entropy;
+        stale rows, changed endpoints or expired snapshots return
+        rw_selection_invalid. Revalidate again on confirmation so a stale row
+        cannot redirect to another generation.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DirectorySelectInput' }
+      responses:
+        '200':
+          description: Fresh destination and selection reference.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DirectorySelectResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/invitations/resolve:
+    x-planned: true
+    post:
+      operationId: resolveRWPublicInvitation
+      summary: Resolve an invitation code for a player or scoped publisher entry
+      description: |
+        Level 0 online adapter with code and build, or Level 2 entry with a
+        resource-bound publisher scope for stock input. Return only an eligible
+        destination and selection for the caller's allowed public entry. A
+        scoped variant returns no foreign result or owner information. Unknown,
+        foreign, retired and malformed codes share the same rw_selection_invalid
+        response, so a private room is not disclosed. A code grants discovery
+        only and reserves no seat.
+      security: [{}, { CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvitationResolveInput' }
+      responses:
+        '200':
+          description: Eligible destination and single-use selection.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DirectorySelectResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/selections/bind:
+    x-planned: true
+    post:
+      operationId: bindRWSelection
+      summary: Atomically claim a selection for one designated entry connection
+      description: |
+        Level 2 designated entry service. Claim the opaque selection for the
+        exact destination, actual endpoint, connection mode and request
+        correlation. Consumption is single use and binds only this connection;
+        it grants no identity, admission or host role. A stale, already used,
+        wrong-entry or wrong-endpoint selection returns rw_selection_invalid
+        or rw_attempt_conflict.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SelectionBindInput' }
+      responses:
+        '200':
+          description: Claimed exact destination for this connection.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/SelectionBindResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/destinations/register:
+    x-planned: true
+    post:
+      operationId: registerRWDestinationAttempt
+      summary: Register a v3 exact-destination Enhanced socket attempt
+      description: |
+        Level 2 verifier service scoped to the actual public listener. Requires
+        verification_version 3 and exactly one initial selection or authorized
+        transfer reference. Validate the listener, public entry, generation
+        and mode, then register a fresh attempt and challenge digest with a 30 s
+        exclusive deadline. Transfers also supply the previous consumed attempt
+        ID. Never disclose the challenge or a player.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DestinationAttemptInput' }
+      responses:
+        '200':
+          description: Registered attempt deadline.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        additionalProperties: false
+                        required: [expires_at]
+                        properties:
+                          expires_at: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/destinations/consume:
+    x-planned: true
+    post:
+      operationId: consumeRWDestinationApproval
+      summary: Consume one v3 destination approval as the originating verifier
+      description: |
+        Level 2 verifier service scoped to the original listener. Match the
+        attempt, challenge digest, destination, entry, generation and build.
+        Recheck route, launch and account eligibility. Consume once atomically
+        and return the matching attempt ID and eligible transfer ports. Pending
+        is never success. Return a profile only on the first successful
+        consume; never return a reusable grant.
+      security: [{ CascadeService: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DestinationAttemptProof' }
+      responses:
+        '200':
+          description: Consumed approval for this attempt and destination.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/DestinationConsumeResult' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/session/destinations/join:
+    x-planned: true
+    post:
+      operationId: approveRWDestinationJoin
+      summary: Approve a v3 destination challenge with the launch credential
+      description: |
+        Level 1 delegated RW player. Revalidate the bearer and launch. Match
+        the challenge digest, exact destination, generation, original verifier
+        principal and transfer reference when present. Pin the approval to the
+        attempt and launch; an identical retry before consumption returns the
+        same decision without extending the deadline. Send no bearer to a game
+        server.
+      security: [{ RWPlayer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DestinationJoinInput' }
       responses:
         '200': { $ref: '#/components/responses/Acknowledged' }
         default: { $ref: '#/components/responses/Failure' }
@@ -1003,8 +1321,28 @@ components:
     ProfileName:
       type: string
       minLength: 1
-      maxLength: 32
-      description: Canonical display name, with no control characters or leading or trailing whitespace.
+      maxLength: 20
+      description: |
+        Strict online profile name for create and rename. The server counts
+        UTF-16 code units as Java does and requires 2 through 20 inclusive.
+        Reject ISO control characters, edge whitespace, ASCII spaces anywhere,
+        letters that are not valid Unicode, and a leading period, hyphen or
+        underscore. The submitted value must equal itself after both the build
+        176 multiplayer input transformation (trim, ASCII space to underscore)
+        and registration sanitizer (trim, replace newline, carriage return,
+        tab and NUL with a period, ASCII space to underscore, strip leading
+        period, hyphen or underscore, drop ISO controls). Never trim, replace,
+        truncate or transliterate silently. JSON Schema maxLength counts code
+        points, so a supplementary character counts as one here but two UTF-16
+        units at the server.
+    ProfileNameRead:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: |
+        Stored profile name as returned to its owner. Historical names that
+        predate the 0.7.0 rules remain readable and must not be normalized,
+        truncated or rewritten by clients.
     Opaque32:
       type: string
       minLength: 43
@@ -1028,7 +1366,7 @@ components:
       required: [id, name]
       properties:
         id: { $ref: '#/components/schemas/ProfileID' }
-        name: { $ref: '#/components/schemas/ProfileName' }
+        name: { $ref: '#/components/schemas/ProfileNameRead' }
     ActiveProfileList:
       allOf:
         - $ref: '#/components/schemas/Success'
@@ -1043,9 +1381,16 @@ components:
                   items:
                     allOf:
                       - $ref: '#/components/schemas/Profile'
-                      - required: [is_default]
+                      - required: [is_default, eligible]
                         properties:
                           is_default: { type: boolean }
+                          eligible:
+                            type: boolean
+                            description: True only when the stored name satisfies the strict 0.7.0 write rules.
+                          name_issue:
+                            type: string
+                            enum: [invalid_character, control_character, edge_whitespace, space, leading_punctuation, too_short, too_long]
+                            description: Present when eligible is false and names the reason.
                     unevaluatedProperties: false
     ManagedProfileList:
       allOf:
@@ -1063,13 +1408,20 @@ components:
     ManagedProfileRecord:
       allOf:
         - $ref: '#/components/schemas/Profile'
-        - required: [active, is_default, delete_after]
+        - required: [active, is_default, delete_after, eligible]
           properties:
             active: { type: boolean }
             is_default: { type: boolean }
             delete_after:
               type: [string, 'null']
               format: date-time
+            eligible:
+              type: boolean
+              description: True only when the stored name satisfies the strict 0.7.0 write rules.
+            name_issue:
+              type: string
+              enum: [invalid_character, control_character, edge_whitespace, space, leading_punctuation, too_short, too_long]
+              description: Present when eligible is false and names the reason.
       unevaluatedProperties: false
     SelectionFields:
       type: object
@@ -1120,6 +1472,251 @@ components:
           unevaluatedProperties: false
         game_version: { type: integer, const: 176 }
         expires_at: { type: string, format: date-time }
+    Cursor:
+      type: string
+      minLength: 1
+      maxLength: 512
+      description: Opaque cursor bound to issuer, snapshot, filters and expiry.
+    DestinationKind:
+      type: string
+      enum: [public_lobby, player_room, delegated_room]
+    AccessPolicy:
+      type: string
+      enum: [public, code-only, code-and-lobby, private]
+    PublisherKind:
+      type: string
+      enum: [cascade, standalone_avalon]
+    PublisherRegisterInput:
+      type: object
+      additionalProperties: false
+      required: [deployment_id, publisher_id, kind, public_lobby_id, host, port, protocol_revisions, build, mode]
+      properties:
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        publisher_id: { type: string, minLength: 1, maxLength: 64 }
+        kind: { $ref: '#/components/schemas/PublisherKind' }
+        public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        protocol_revisions: { type: array, items: { type: integer, minimum: 1 }, minItems: 1, uniqueItems: true, maxItems: 8 }
+        build: { type: integer, const: 176 }
+        mode: { type: string, enum: [normal, enhanced] }
+    PublisherRegisterResult:
+      type: object
+      additionalProperties: false
+      required: [deployment_id, public_lobby_id, writer_epoch, code, deadline, renewal_interval_seconds]
+      properties:
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
+        writer_epoch: { type: integer, minimum: 1, format: int64 }
+        code: { type: string, pattern: '^[A-Z][0-9]{4}$' }
+        deadline: { type: string, format: date-time }
+        renewal_interval_seconds: { type: integer, minimum: 1, maximum: 15 }
+    PublisherUpsertInput:
+      type: object
+      additionalProperties: false
+      required: [deployment_id, public_lobby_id, publisher_id, writer_epoch, revision, destination_id, generation, kind, state, capacity, occupancy, access, label, host, port, route_revision, evidence_age_ms, build, mode]
+      properties:
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
+        publisher_id: { type: string, minLength: 1, maxLength: 64 }
+        writer_epoch: { type: integer, minimum: 1, format: int64 }
+        revision: { type: integer, minimum: 1, format: int64 }
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        kind: { $ref: '#/components/schemas/DestinationKind' }
+        state: { type: string, enum: [open, full, in_game, closed, disabled] }
+        capacity: { type: integer, minimum: 0, maximum: 2147483647 }
+        occupancy: { type: integer, minimum: 0, maximum: 2147483647 }
+        access: { $ref: '#/components/schemas/AccessPolicy' }
+        label: { type: string, minLength: 1, maxLength: 15 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        route_revision: { type: integer, minimum: 1, format: int64 }
+        evidence_age_ms: { type: integer, minimum: 0, maximum: 15000 }
+        build: { type: integer, const: 176 }
+        mode: { type: string, enum: [normal, enhanced] }
+        creation_time: { type: string, format: date-time }
+      unevaluatedProperties: false
+    PublisherUpsertResult:
+      type: object
+      additionalProperties: false
+      required: [revision, deadline]
+      properties:
+        revision: { type: integer, minimum: 1, format: int64 }
+        deadline: { type: string, format: date-time }
+        assignment: { $ref: '#/components/schemas/RoomInvitationAssignment' }
+    PublisherWithdrawInput:
+      type: object
+      additionalProperties: false
+      required: [deployment_id, public_lobby_id, publisher_id, writer_epoch, destination_id, generation, expected_revision]
+      properties:
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
+        publisher_id: { type: string, minLength: 1, maxLength: 64 }
+        writer_epoch: { type: integer, minimum: 1, format: int64 }
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        expected_revision: { type: integer, minimum: 1, format: int64 }
+    PublisherWithdrawResult:
+      type: object
+      additionalProperties: false
+      required: [state, revision]
+      properties:
+        state: { type: string, enum: [withdrawn, suspended] }
+        revision: { type: integer, minimum: 1, format: int64 }
+        outstanding: { type: array, items: { $ref: '#/components/schemas/RoomInvitationAssignment' }, maxItems: 64 }
+    DirectoryRow:
+      type: object
+      additionalProperties: false
+      required: [row_id, kind, label, destination_label, generation, host, port, players, capacity, game_version, mode, transport_revision]
+      properties:
+        row_id: { $ref: '#/components/schemas/Opaque32' }
+        kind: { $ref: '#/components/schemas/DestinationKind' }
+        label: { type: string, minLength: 1, maxLength: 15 }
+        destination_label: { type: string, minLength: 1, maxLength: 15 }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        players: { type: integer, minimum: 0, maximum: 2147483647 }
+        capacity: { type: integer, minimum: 1, maximum: 2147483647 }
+        game_version: { type: integer, const: 176 }
+        mode: { type: string, enum: [normal, enhanced] }
+        transport_revision: { type: integer, enum: [2, 3] }
+    DirectoryBrowseResult:
+      type: object
+      additionalProperties: false
+      required: [issuer, observed_at, expires_at, snapshot_id, rows]
+      properties:
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        observed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        snapshot_id: { $ref: '#/components/schemas/Opaque32' }
+        rows: { type: array, items: { $ref: '#/components/schemas/DirectoryRow' }, maxItems: 64 }
+        next_cursor: { $ref: '#/components/schemas/Cursor' }
+    DirectorySelectInput:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, row_id, generation, mode, host, port, build]
+      properties:
+        snapshot_id: { $ref: '#/components/schemas/Opaque32' }
+        row_id: { $ref: '#/components/schemas/Opaque32' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        mode: { type: string, enum: [normal, enhanced] }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        build: { type: integer, const: 176 }
+    DirectorySelectResult:
+      type: object
+      additionalProperties: false
+      required: [destination_id, generation, host, port, mode, build, selection, expires_at]
+      properties:
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        mode: { type: string, enum: [normal, enhanced] }
+        build: { type: integer, const: 176 }
+        selection:
+          $ref: '#/components/schemas/Opaque32'
+          description: Random short-lived single-use reference with at least 128 bits of entropy.
+        expires_at: { type: string, format: date-time }
+        transport_revision: { type: integer, enum: [2, 3] }
+    InvitationResolveInput:
+      type: object
+      additionalProperties: false
+      required: [code, build]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 32 }
+        build: { type: integer, const: 176 }
+        deployment_id: { type: string, minLength: 1, maxLength: 64 }
+        public_lobby_id: { $ref: '#/components/schemas/LobbyID' }
+      unevaluatedProperties: false
+    SelectionBindInput:
+      type: object
+      additionalProperties: false
+      required: [selection, host, port, mode, correlation_id]
+      properties:
+        selection: { $ref: '#/components/schemas/Opaque32' }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        mode: { type: string, enum: [normal, enhanced] }
+        correlation_id: { $ref: '#/components/schemas/Opaque32' }
+    SelectionBindResult:
+      type: object
+      additionalProperties: false
+      required: [destination_id, generation, host, port, mode, build]
+      properties:
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        mode: { type: string, enum: [normal, enhanced] }
+        build: { type: integer, const: 176 }
+        transport_revision: { type: integer, enum: [2, 3] }
+    DestinationAttemptInput:
+      type: object
+      additionalProperties: false
+      required: [verification_version, attempt_id, challenge_digest, public_entry_id, host, port, build, mode]
+      properties:
+        verification_version: { type: integer, const: 3 }
+        attempt_id: { $ref: '#/components/schemas/Opaque32' }
+        challenge_digest:
+          $ref: '#/components/schemas/Opaque32'
+          description: SHA-256 of the decoded 32 challenge bytes, canonical base64url without padding.
+        public_entry_id: { type: string, minLength: 1, maxLength: 64 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        build: { type: integer, const: 176 }
+        mode: { type: string, enum: [enhanced] }
+        selection: { $ref: '#/components/schemas/Opaque32' }
+        transfer_reference: { $ref: '#/components/schemas/Opaque32' }
+        previous_attempt_id: { $ref: '#/components/schemas/Opaque32' }
+      oneOf:
+        - required: [selection]
+        - required: [transfer_reference, previous_attempt_id]
+      unevaluatedProperties: false
+    DestinationAttemptProof:
+      type: object
+      additionalProperties: false
+      required: [verification_version, attempt_id, challenge_digest, public_entry_id, host, port]
+      properties:
+        verification_version: { type: integer, const: 3 }
+        attempt_id: { $ref: '#/components/schemas/Opaque32' }
+        challenge_digest: { $ref: '#/components/schemas/Opaque32' }
+        public_entry_id: { type: string, minLength: 1, maxLength: 64 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+    DestinationConsumeResult:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, issuer, selected_profile, transfer_ports]
+      properties:
+        attempt_id: { $ref: '#/components/schemas/Opaque32' }
+        issuer: { $ref: '#/components/schemas/Issuer' }
+        selected_profile:
+          $ref: '#/components/schemas/Profile'
+          unevaluatedProperties: false
+        transfer_ports:
+          type: array
+          items: { $ref: '#/components/schemas/Port' }
+          maxItems: 64
+          uniqueItems: true
+    DestinationJoinInput:
+      type: object
+      additionalProperties: false
+      required: [verification_version, launch_id, attempt_id, challenge, public_entry_id, host, port]
+      properties:
+        verification_version: { type: integer, const: 3 }
+        launch_id: { $ref: '#/components/schemas/Opaque32' }
+        attempt_id: { $ref: '#/components/schemas/Opaque32' }
+        challenge: { $ref: '#/components/schemas/Opaque32' }
+        public_entry_id: { type: string, minLength: 1, maxLength: 64 }
+        host: { $ref: '#/components/schemas/LobbyHost' }
+        port: { $ref: '#/components/schemas/Port' }
+        selection: { $ref: '#/components/schemas/Opaque32' }
+        transfer_reference: { $ref: '#/components/schemas/Opaque32' }
+        previous_attempt_id: { $ref: '#/components/schemas/Opaque32' }
+      unevaluatedProperties: false
     Meta:
       type: object
       required: [request_id]
@@ -1198,10 +1795,17 @@ components:
                     allOf:
                       - $ref: '#/components/schemas/Profile'
                       - type: object
-                        required: [active, is_default]
+                        required: [active, is_default, eligible]
                         properties:
                           active: { type: boolean }
                           is_default: { type: boolean }
+                          eligible:
+                            type: boolean
+                            description: True only when the stored name satisfies the strict 0.7.0 write rules.
+                          name_issue:
+                            type: string
+                            enum: [invalid_character, control_character, edge_whitespace, space, leading_punctuation, too_short, too_long]
+                            description: Present when eligible is false and names the reason.
                     unevaluatedProperties: false
     Issued:
       description: Return the bearer once per issuance or rotation. Store only secret digests at the satellite.
@@ -1239,6 +1843,8 @@ components:
         404 rw_profile_unknown for an absent or foreign profile.
         409 rw_profile_deletion_pending or rw_profile_deletion_expired for deletion conflicts.
         409 rw_profile_limit when the owner has reached the profile limit.
+        409 rw_profile_rename_required when the selected profile name could be
+        rewritten by Rusted Warfare build 176 and must be renamed first.
         404 rw_attempt_unknown, 410 rw_attempt_expired or 409 rw_attempt_conflict
         for challenge failures. 503 rw_dependency_unavailable on verifier failure.
       content:
@@ -1250,5 +1856,5 @@ components:
               success: { const: false }
               message: { type: string }
               code:
-                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_profile_limit, rw_profile_deletion_pending, rw_profile_deletion_expired, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
+                enum: [rw_request_invalid, rw_auth_refused, rw_selection_invalid, rw_profile_unknown, rw_profile_limit, rw_profile_rename_required, rw_profile_deletion_pending, rw_profile_deletion_expired, rw_attempt_unknown, rw_attempt_expired, rw_attempt_conflict, rw_dependency_unavailable]
               meta: { $ref: '#/components/schemas/Meta' }
