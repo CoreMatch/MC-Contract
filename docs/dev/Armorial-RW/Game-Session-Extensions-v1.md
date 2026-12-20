@@ -1,6 +1,6 @@
 # Game session extensions v1
 
-**Contract revision · 2026-12-20 · proposed, implementation pending.** This document fixes the two negotiated capabilities required by the [online lobby follow-up](Online-Lobbies-and-Invitations.md): the waiting-room system host presentation and invitation display. Both are optional negotiated extensions of the native Rusted Warfare build 176 protocol. Unaware peers never receive extension bytes.
+**Contract revision · 2026-12-20 · invitation display implemented in Cascade and RW-Mod-Injector; waiting-room system host and Helper capability pending.** This document fixes the two negotiated capabilities required by the [online lobby follow-up](Online-Lobbies-and-Invitations.md): the waiting-room system host presentation and invitation display. Both are optional negotiated extensions of the native Rusted Warfare build 176 protocol. Unaware peers never receive extension bytes.
 
 ## Extension packet type
 
@@ -76,4 +76,4 @@ The client applies a local monotonic deadline, never displays past the known aut
 
 ## Service operations
 
-The matching Gyllir HTTP operations are defined in [the published OpenAPI contract](../../api/openapi/armorial-rw-business.yaml): `POST /v1/publishers/register`, `POST /v1/publishers/upsert`, `POST /v1/publishers/withdraw`, `GET /v1/directory/browse`, `POST /v1/directory/select`, `POST /v1/invitations/resolve`, `POST /v1/selections/bind`, `POST /v1/session/destinations/register`, `POST /v1/session/destinations/consume` and `POST /v1/session/destinations/join`. Gyllir 0.8.0 implements these handlers and their `x-planned` markers are removed. Cascade, Avalon and RW-Mod-Injector socket/client integration remains pending.
+The matching Gyllir HTTP operations are defined in [the published OpenAPI contract](../../api/openapi/armorial-rw-business.yaml): `POST /v1/publishers/register`, `POST /v1/publishers/upsert`, `POST /v1/publishers/withdraw`, `GET /v1/directory/browse`, `POST /v1/directory/select`, `POST /v1/invitations/resolve`, `POST /v1/selections/bind`, `POST /v1/session/destinations/register`, `POST /v1/session/destinations/consume` and `POST /v1/session/destinations/join`. Gyllir 0.8.0 implements these handlers and their `x-planned` markers are removed. Cascade `f778458` implements the entry-side capability negotiation, packet type `3998` delivery, stripping and stock private-message behavior; RW-Mod-Injector `9d7e1ba` implements the client parser, local deadline, cleanup and native upper-right `infoDiv` line. The waiting-room system host presentation and standalone Avalon entry integration remain pending.
