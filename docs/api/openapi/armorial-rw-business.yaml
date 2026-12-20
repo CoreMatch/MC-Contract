@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gyllir
-  version: 0.8.1
+  version: 0.8.2
   description: |
     Proposed contract for the RW satellite. Paths are relative to its trusted
     HTTPS API root. Discovery, player credentials and server proofs are
@@ -43,11 +43,16 @@ info:
     Version 0.8.0 implements the publisher directory, selection and v3
     destination operations in Gyllir and removes their x-planned markers. Core
     registers the rw_selection_bind service scope alongside the reused scopes.
-    Version 0.8.1 adds the optional public_entry_id response field to
-    DirectoryRow and DirectorySelectResult; clients require it for v3
-    Enhanced transport and never guess the entry identity. Gyllir 0.8.0 does
-    not yet emit this field, so v3 client integration fails closed until the
-    issuer returns it.
+    Version 0.8.1 added the public_entry_id response field requirement for
+    v3 clients. Version 0.8.2 makes public_entry_id mandatory on DirectoryRow
+    and DirectorySelectResult, adds the claimed destination_id, generation,
+    public_entry_id, host, port, mode, build and transport_revision to the v3
+    destination registration result, and allows an authorized publisher to
+    replace the generation of a stable public_lobby destination in place at a
+    higher revision or new writer epoch. Replacing a lobby generation
+    invalidates pending selections from the previous route and keeps the
+    durable lobby code reservation; room destinations keep an immutable
+    generation for one destination_id.
 servers:
   - url: https://rw.example.invalid
 paths:
@@ -873,8 +878,16 @@ paths:
         to its owning publisher where applicable. Lobby fullness and child-room
         eligibility are evaluated separately, so a healthy ingress keeps an
         open child joinable while its waiting lobby is full. Closing is terminal
-        and leaves a tombstone that stale heartbeats cannot resurrect. Retry
-        with the same principal and request_id replays the original result.
+        and leaves a tombstone that stale heartbeats cannot resurrect. An
+        authorized publisher may replace the generation of a stable
+        public_lobby destination in place using the same destination_id at a
+        higher revision within the writer epoch or under a new authenticated
+        writer epoch; pending selections for the previous generation are
+        invalidated, the durable lobby code reservation is preserved and fresh
+        resolution is required before the same code reaches the new generation.
+        Room destinations keep one immutable generation per destination_id; a
+        recreated room uses a new independent destination_id. Retry with the
+        same principal and request_id replays the original result.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -1065,12 +1078,14 @@ paths:
         reference; transfers also supply the previous consumed attempt ID.
         Validate the listener, public entry, generation, route revision and mode,
         consume the selection once, then register a fresh attempt and challenge
-        digest with a 30 s exclusive deadline. A transfer binds to the live
-        destination of the previous consumed attempt, or the entry's live public
-        lobby destination when the previous attempt is a v2 lobby proof. Retry
-        with the same principal and request_id replays the original result; a
-        duplicate attempt ID returns rw_attempt_conflict. Never disclose the
-        challenge or a player.
+        digest with a 30 s exclusive deadline. Return the claimed exact
+        destination_id, generation, public_entry_id, published host and port,
+        mode, build and transport_revision with the deadline. A transfer binds
+        to the live destination of the previous consumed attempt, or the
+        entry's live public lobby destination when the previous attempt is a v2
+        lobby proof. Retry with the same principal and request_id replays the
+        original result; a duplicate attempt ID returns rw_attempt_conflict.
+        Never disclose the challenge or a player.
       security: [{ CascadeService: [] }]
       requestBody:
         required: true
@@ -1079,19 +1094,14 @@ paths:
             schema: { $ref: '#/components/schemas/DestinationAttemptInput' }
       responses:
         '200':
-          description: Registered attempt deadline.
+          description: Registered attempt with its exact claimed destination, route details and deadline.
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: '#/components/schemas/Success'
                   - properties:
-                      data:
-                        type: object
-                        additionalProperties: false
-                        required: [expires_at]
-                        properties:
-                          expires_at: { type: string, format: date-time }
+                      data: { $ref: '#/components/schemas/DestinationAttemptResult' }
         default: { $ref: '#/components/responses/Failure' }
   /v1/session/destinations/consume:
     post:
@@ -1606,7 +1616,18 @@ components:
         writer_epoch: { type: integer, minimum: 1, format: int64 }
         revision: { type: integer, minimum: 1, format: int64 }
         destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
-        generation: { type: string, minLength: 1, maxLength: 128 }
+        generation:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: |
+            Exact destination generation. A public_lobby keeps its destination_id
+            and may replace generation in place at a higher revision within the
+            writer epoch or under a new authenticated writer epoch; pending
+            selections for the previous generation are invalidated and the same
+            lobby code resolves to the new generation only after fresh
+            registration. Room destinations keep one immutable generation per
+            destination_id and use a new independent destination_id when recreated.
         kind: { $ref: '#/components/schemas/DestinationKind' }
         state: { type: string, enum: [open, full, in_game, closed, disabled] }
         capacity: { type: integer, minimum: 0, maximum: 2147483647 }
@@ -1653,7 +1674,7 @@ components:
     DirectoryRow:
       type: object
       additionalProperties: false
-      required: [row_id, kind, label, destination_label, generation, host, port, players, capacity, game_version, mode, transport_revision]
+      required: [row_id, kind, label, destination_label, generation, host, port, players, capacity, game_version, mode, transport_revision, public_entry_id]
       properties:
         row_id: { $ref: '#/components/schemas/Opaque32' }
         kind: { $ref: '#/components/schemas/DestinationKind' }
@@ -1671,7 +1692,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Stable public entry identifier of the configured publisher. Required when transport_revision is 3.
+          description: Stable public entry identifier of the configured publisher. Required on every row; clients select v3 transport or reject the row.
     DirectoryBrowseResult:
       type: object
       additionalProperties: false
@@ -1698,7 +1719,7 @@ components:
     DirectorySelectResult:
       type: object
       additionalProperties: false
-      required: [destination_id, generation, host, port, mode, build, selection, expires_at]
+      required: [destination_id, generation, host, port, mode, build, selection, expires_at, public_entry_id]
       properties:
         destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
         generation: { type: string, minLength: 1, maxLength: 128 }
@@ -1715,7 +1736,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Stable public entry identifier of the configured publisher. Required when transport_revision is 3.
+          description: Stable public entry identifier of the configured publisher. Required on every selection and resolve result; clients reject v3 results without it.
     InvitationResolveInput:
       type: object
       additionalProperties: false
@@ -1789,6 +1810,28 @@ components:
         public_entry_id: { type: string, minLength: 1, maxLength: 64 }
         host: { $ref: '#/components/schemas/LobbyHost' }
         port: { $ref: '#/components/schemas/Port' }
+    DestinationAttemptResult:
+      type: object
+      additionalProperties: false
+      required: [destination_id, generation, public_entry_id, host, port, mode, build, transport_revision, expires_at]
+      properties:
+        destination_id: { $ref: '#/components/schemas/RoomInvitationDestination' }
+        generation: { type: string, minLength: 1, maxLength: 128 }
+        public_entry_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Stable public entry identifier of the configured publisher that owns the claimed destination.
+        host:
+          $ref: '#/components/schemas/LobbyHost'
+          description: Published public host of the claimed destination.
+        port:
+          $ref: '#/components/schemas/Port'
+          description: Published public port of the claimed destination.
+        mode: { type: string, enum: [enhanced] }
+        build: { type: integer, const: 176 }
+        transport_revision: { type: integer, const: 3 }
+        expires_at: { type: string, format: date-time }
     DestinationConsumeResult:
       type: object
       additionalProperties: false

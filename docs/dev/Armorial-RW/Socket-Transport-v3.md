@@ -1,6 +1,6 @@
 # Gyllir socket transport v3
 
-**Contract revision · 2026-12-20 · Gyllir service operations, Cascade entry and RW-Mod-Injector client stages implemented; standalone Avalon entry pending.** This revision extends [socket transport v2](Socket-Transport-v2.md) for the [online lobby follow-up](Online-Lobbies-and-Invitations.md#enhanced-exact-destination-transport). It selects one exact public destination (a waiting lobby, a player room, a delegated room or an authorized transfer) through Gyllir instead of only a stable lobby ID. Existing v2 connections remain unchanged. A v3 session never falls back to v2, Normal or Original. Gyllir 0.8.0 implements `register`, `consume` and `join`; Cascade `f778458` implements the designated entry stages and RW-Mod-Injector `9d7e1ba` implements the v3 client, while standalone Avalon entry integration and real-target acceptance remain pending. The current Gyllir 0.8.0 `register` response omits the claimed `destination_id`/`generation` and directory responses omit `public_entry_id`; the Cascade entry fails closed until those contract fields are returned.
+**Contract revision · 2026-12-20 · Gyllir 0.8.2 service operations, Cascade entry, standalone Avalon entry and RW-Mod-Injector client stages implemented; real-target acceptance pending.** This revision extends [socket transport v2](Socket-Transport-v2.md) for the [online lobby follow-up](Online-Lobbies-and-Invitations.md#enhanced-exact-destination-transport). It selects one exact public destination (a waiting lobby, a player room, a delegated room or an authorized transfer) through Gyllir instead of only a stable lobby ID. Existing v2 connections remain unchanged. A v3 session never falls back to v2, Normal or Original. Gyllir `1a888d7`, `253a25d` and `f732928` (0.8.2) implement `register`, `consume` and `join` with the exact registration result, directory `public_entry_id` and stable lobby generation rebinding; Cascade `f778458`, `ea74010` and `872bcda` implements the designated entry stages and downstream-lobby generation; standalone Avalon `948668e` and `b77ffbe` validates the registration result and follows lobby generation; RW-Mod-Injector `9d7e1ba` implements the v3 client. Real-target acceptance remains pending.
 
 ## Framing and versions
 
@@ -16,6 +16,8 @@ Use the same bounded TLS transport and JSON framing as [Arena transport v1](../C
 | `ready` | The entry consumes once through `POST /v1/session/destinations/consume` with its scoped verifier credential. Pending is never success. The ready frame returns the matching `attempt_id` and the permitted `transfer_ports`, then the socket returns to the native game protocol. |
 | Reconnect / transfer | A new socket repeats the full proof. Enhanced transfer accepts packet 178 only from the current session to an allowed public listener of the same entry, validates the server-side transfer ticket and the previous consumed attempt, and requires continuity of launch and profile. |
 
+`POST /v1/session/destinations/register` returns the claimed `destination_id`, `generation`, `public_entry_id`, published `host` and `port`, `mode`, `build` and `transport_revision` together with the unchanged `expires_at`. The entry verifies that result against its live destination before writing the challenge.
+
 ### Frame shapes
 
 Every frame is a single UTF-8 JSON object with no unknown or duplicate fields. Exactly one of the two hello authorization forms is present:
@@ -28,7 +30,7 @@ Every frame is a single UTF-8 JSON object with no unknown or duplicate fields. E
 {"v":3,"type":"error","code":"rw_selection_invalid"}
 ```
 
-`expires_at` is the unchanged registration deadline and is at most 30 seconds after the challenge. Every write operation sends an explicit caller-generated `request_id` idempotency key; a lost reply is retried with the same key and payload. Approval mirrors the exact authorization form and `public_entry_id` from the hello. The injector learns `public_entry_id` from the `DirectoryRow` or `DirectorySelectResult` of its Gyllir browse/select/resolve response; it never guesses or infers it. A response without that field is treated as an incompatible v3 source and the client does not start a v3 attempt. `public_entry_id` is defined in the published OpenAPI response schemas as the stable public entry identifier required whenever `transport_revision` is 3.
+`expires_at` is the unchanged registration deadline and is at most 30 seconds after the challenge. Every write operation sends an explicit caller-generated `request_id` idempotency key; a lost reply is retried with the same key and payload. Approval mirrors the exact authorization form and `public_entry_id` from the hello. The injector learns `public_entry_id` from the `DirectoryRow` or `DirectorySelectResult` of its Gyllir browse/select/resolve response; it never guesses or infers it. A response without that field is treated as an incompatible v3 source and the client does not start a v3 attempt. Gyllir 0.8.2 emits `public_entry_id` on every directory row and select/resolve result and the published OpenAPI response schemas require it.
 
 ### Normal selection reference
 
