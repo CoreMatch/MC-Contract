@@ -1,6 +1,6 @@
 # Gyllir socket transport v3
 
-**Contract revision · 2026-12-20 · proposed, implementation pending.** This revision extends [socket transport v2](Socket-Transport-v2.md) for the [online lobby follow-up](Online-Lobbies-and-Invitations.md#enhanced-exact-destination-transport). It selects one exact public destination (a waiting lobby, a player room, a delegated room or an authorized transfer) through Gyllir instead of only a stable lobby ID. Existing v2 connections remain unchanged. A v3 session never falls back to v2, Normal or Original.
+**Contract revision · 2026-12-20 · Gyllir service operations implemented; entry and client integration pending.** This revision extends [socket transport v2](Socket-Transport-v2.md) for the [online lobby follow-up](Online-Lobbies-and-Invitations.md#enhanced-exact-destination-transport). It selects one exact public destination (a waiting lobby, a player room, a delegated room or an authorized transfer) through Gyllir instead of only a stable lobby ID. Existing v2 connections remain unchanged. A v3 session never falls back to v2, Normal or Original. Gyllir 0.8.0 implements `register`, `consume` and `join`; the Cascade/Avalon entry and RW-Mod-Injector client stages remain pending.
 
 ## Framing and versions
 
