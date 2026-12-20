@@ -360,3 +360,6 @@ and live presence appear. A public demo service is not required.
   associations, pending flows and sessions were removed or retired.
   Ordinary audit records and the disabled reference provider record
   remain. Anonymous discovery returned an empty list after cleanup.
+- The owner accepted the existing production and isolated verification
+  as sufficient to close this release. Live TOTP verification was outside
+  the accepted test scope for this release.
