@@ -29,13 +29,20 @@ grant names exactly one service-client ID, its exact permitted HTTPS
 authorization URL, and permitted actions. Provider IDs are lowercase
 ASCII letters, digits, and hyphens, up to 64 characters. A provider ID is
 never reassigned to a different external identity namespace. Reserve a new
-ID for migrations that invalidate stable subject identifiers.
+ID for migrations that invalidate stable subject identifiers. The grant is
+managed through Armorial service credential administration. A dedicated
+operator service identity can query, configure, enable, and disable grants.
+Incident session revocation remains a separate permission.
 
 The microservice sends its existing presence heartbeat, then uses its
 dedicated Core client credential to self-register or refresh its provider
 metadata. Presence is a liveness signal. Core additionally requires a
 non-super service token bound to the external-auth API and presenting the
-dedicated registration or assertion scope. General service, user, Manage
+dedicated registration or assertion scope. Provision the
+`client_credentials` resource as the Core HTTPS origin with the exact
+`/services/external-auth` path, using Armorial's existing
+`oauth2.service_token_resources` binding. The incident operator's separate
+credential is bound to the same resource. General service, user, Manage
 Token, and super-client credentials cannot act as a provider. Tokens for
 this API cannot be used as general ops credentials. Derive the caller
 identity from the validated token. Check exact ownership and the grant on
@@ -87,7 +94,7 @@ reverse-proxy and application logging.
 | `GET /external-auth/providers` | Level 0 | Returns `providers[]` with `id`, localized `labels`, built-in `icon`, `sort_order`, `actions`. Sort by ascending order then provider ID. |
 | `POST /external-auth/flows` | Level 0 | `provider_id`, `entrypoint: login\|register`. Returns 201 with `flow_id`, `browser_proof`, `authorization_url`, `expires_in`. Core assembles the URL from the exact granted endpoint and generated parameters. |
 | `PUT /services/external-auth/providers/{id}` | Level 2, dedicated `external_auth.register` | Provider metadata for the authenticated service. Returns normalized metadata and enabled actions. |
-| `POST /services/external-auth/flows/{id}/assertion` | Level 2, dedicated `external_auth.assert` | `challenge`, `result: verified\|canceled`, `receipt_sha256`, and `subject` for verified. Returns accepted or already accepted with the same payload. |
+| `POST /services/external-auth/flows/{id}/assertion` | Level 2, dedicated `external_auth.assert` | `challenge`, `result: verified\|canceled`, `receipt_sha256` (the raw SHA-256 digest encoded as unpadded base64url), and `subject` for verified. Returns accepted or already accepted with the same payload. |
 | `POST /external-auth/flows/{id}/resume` | Level 0 and flow proofs | `browser_proof`, `receipt`. Returns `signed_in`, `factor_required`, `registration_required`, or `canceled`. |
 | `POST /external-auth/flows/{id}/register` | Level 0 and browser proof | `browser_proof`, `username`, `email`, `password`, existing CAPTCHA fields. Returns the existing site login result after successful creation. |
 | `POST /external-auth/flows/{id}/link/prepare` | Level 1 and browser proof | `browser_proof`. Requires a recent Core login with a different primary credential, including its normal second factor if required. Returns `confirmation_id` and the active account display label. |
@@ -297,7 +304,8 @@ provider HTTP responses or identifying an existing account owner.
 
 Use a new, independent reference microservice restricted to dedicated
 acceptance accounts. It performs a real identity check through
-its own login flow and exercises enrollment, assertion, cancellation and
+its own login flow. Route the service under a dedicated path on an
+existing production HTTPS site. Exercise enrollment, assertion, cancellation and
 stable subject mapping. In the target environment, provision a dedicated
 test identity and provider grant, use the normal public WebUI with an
 isolated browser session, verify the matrix, and remove the temporary
