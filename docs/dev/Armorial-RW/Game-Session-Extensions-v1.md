@@ -4,9 +4,9 @@
 
 ## Extension packet type
 
-The invitation state extension uses packet type `179` (`PACKET_SESSION_INVITATION_STATE`), direction server to client only. Its body is exactly one UTF-8 JSON object of 1 through 1024 bytes without a BOM, trailing data or non-JSON prefix; the native four-byte frame already carries the length.
+The invitation state extension uses packet type `3998` (`PACKET_SESSION_INVITATION_STATE`), direction server to client only. Its body is exactly one UTF-8 JSON object of 1 through 1024 bytes without a BOM, trailing data or non-JSON prefix; the native four-byte frame already carries the length.
 
-Packet type selection was checked against the build 176 packet inventory in `rw/Avalon/internal/io/packettype/packettype.go` and `rw/Avalon-Helper/Server-Core/src/main/java/io/github/corematch/avalonhelper/io/packet/type/PacketType.kt`. Build 176 uses `0`, `4`, `10`, `20`, `30`, `31`, `35`, `106`, `108`–`113`, `115`, `117`, `118`, `120`, `122`, `140`, `141`, `150`–`152`, `160`, `161`, `163`, `170`, `172`–`176` and `178`, plus the custom debug/extension ranges `2000`, `2001`, `3000`, `3001`, `3010` and `3999`. Type `179` is the first unused value above the highest native relay packet (`178`) and below every custom range. Re-check this inventory whenever the supported build changes. The capability name remains the compatibility gate; a peer never relies on the numeric value alone.
+Packet type selection was checked against the build 176 packet inventory in `rw/Avalon/internal/io/packettype/packettype.go` and `rw/Avalon-Helper/Server-Core/src/main/java/io/github/corematch/avalonhelper/io/packet/type/PacketType.kt`. Build 176 uses `0`, `4`, `10`, `20`, `30`, `31`, `35`, `106`, `108`–`113`, `115`, `117`, `118`, `120`, `122`, `140`, `141`, `150`–`152`, `160`, `161`, `163`, `170`, `172`–`176` and `178`, plus the custom debug/extension ranges `2000`, `2001`, `3000`, `3001`, `3010` and `3999`. Type `3998` is free in build 176 immediately below `STATUS_RESULT` (`3999`) and above every native range. Re-check this inventory whenever the supported build changes. The capability name remains the compatibility gate; a peer never relies on the numeric value alone.
 
 ## Capability negotiation and stripping
 
@@ -19,7 +19,7 @@ A modified client advertises the capability in the native preregistration packet
 
 The entry parses and removes the `~ext~...` segment before interpreting the remainder as the route selector or forwarding a trusted backend query. Unknown tokens are ignored and never treated as a route. A stock client never sends the prefix and an entry never invents it on the server-to-server side.
 
-The entry emits packet type `179` only to a connection that negotiated `session_invitation_state_v1`. It drops any inbound type `179` from the client, never forwards the extension to a backend or to an unaware peer, and strips any backend extension bytes from an unaware peer. Support is never inferred from build number, username, verification mode or the presence of a route selector.
+The entry emits packet type `3998` only to a connection that negotiated `session_invitation_state_v1`. It drops any inbound type `3998` from the client, never forwards the extension to a backend or to an unaware peer, and strips any backend extension bytes from an unaware peer. Support is never inferred from build number, username, verification mode or the presence of a route selector.
 
 ## Invitation state message
 
